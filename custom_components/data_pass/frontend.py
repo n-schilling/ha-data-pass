@@ -1,7 +1,7 @@
-"""Serves the page and the card: the page for administrators, the card for every dashboard.
+"""Serves the dashboard card: loaded on every page and kept as a dashboard resource.
 
-Template for integrations with a page and a card: each script URL carries a hash
-of its content, so a browser never keeps an old page or card after an update.
+The script URL carries a hash of its content, so a browser never keeps an old
+card after an update.
 """
 
 from __future__ import annotations
@@ -10,12 +10,9 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components import panel_custom
 from homeassistant.components.frontend import (
     DATA_EXTRA_MODULE_URL,
     add_extra_js_url,
-    async_panel_exists,
-    async_remove_panel,
     remove_extra_js_url,
 )
 from homeassistant.components.http.server import StaticPathConfig
@@ -25,11 +22,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util.hass_dict import HassKey
 
 DOMAIN = "data_pass"
-TITLE = "Data Pass"
-PANEL_URL_PATH = "data-pass"
-PANEL_ELEMENT = "data-pass-panel"
-PANEL_FILENAME = "data-pass-panel.js"
-PANEL_ICON = "mdi:application"
 CARD_FILENAME = "data-pass-card.js"
 FRONTEND_URL_BASE = f"/{DOMAIN}_frontend"
 CARD_PATH = f"{FRONTEND_URL_BASE}/{CARD_FILENAME}"
@@ -123,38 +115,6 @@ async def _async_card_resources(
     ]
 
 
-async def async_register_panel(hass: HomeAssistant) -> None:
-    """Add the page to the sidebar of administrators.
-
-    It stays through a reload of the entry, so an open page is not thrown out.
-    """
-    await _async_serve(hass)
-    if async_panel_exists(hass, PANEL_URL_PATH):
-        return
-    script = Path(__file__).parent / "frontend" / PANEL_FILENAME
-    digest = await hass.async_add_executor_job(_digest, script)
-    await panel_custom.async_register_panel(
-        hass,
-        frontend_url_path=PANEL_URL_PATH,
-        webcomponent_name=PANEL_ELEMENT,
-        sidebar_title=TITLE,
-        sidebar_icon=PANEL_ICON,
-        # The content hash makes browsers fetch every changed page, also within a version
-        module_url=f"{FRONTEND_URL_BASE}/{PANEL_FILENAME}?v={digest}",
-        require_admin=True,
-        # Home Assistant's frame (hass-tabs-subpage) keeps clear of a phone's notch
-        # and rounded corners itself; without this the panel is moved by them a
-        # second time and the bar at the bottom runs off the screen
-        handle_safe_area=True,
-    )
-
-
 def _digest(path: Path) -> str:
     """A short hash of a script."""
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
-
-
-@callback
-def async_unregister_panel(hass: HomeAssistant) -> None:
-    """Take the page off the sidebar."""
-    async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)

@@ -1,22 +1,43 @@
-"""Fixtures shared by the tests: made-up data and a loaded entry.
+"""Fixtures shared by the tests: made-up pages and a loaded entry.
 
 Every test runs against a throwaway Home Assistant from pytest-homeassistant
-with generated data; no test talks to a real installation.
+with generated data; no test talks to a real installation or to the page.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from homeassistant.core import HomeAssistant
 
 DOMAIN = "data_pass"
+HOME = "https://pass.telekom.de/home"
+USAGE = "https://pass.telekom.de/datennutzung"
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def page(name: str) -> str:
+    """A made-up page from the fixtures."""
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def serve(
+    aioclient_mock: AiohttpClientMocker, home: str = "home.html", usage: str = "usage.html"
+) -> None:
+    """Answer both pages with the given fixtures."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(HOME, text=page(home))
+    aioclient_mock.get(USAGE, text=page(usage))
 
 
 @pytest.fixture
-async def entry(hass: HomeAssistant) -> MockConfigEntry:
-    """The loaded entry."""
+async def entry(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> MockConfigEntry:
+    """The loaded entry, with figures on both pages."""
+    serve(aioclient_mock)
     entry = MockConfigEntry(domain=DOMAIN, title="Data Pass")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

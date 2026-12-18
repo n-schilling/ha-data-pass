@@ -2,8 +2,80 @@
   "config": {
     "step": {
       "user": {
-        "description": "Richtet Data Pass ein."
+        "description": "Data Pass liest das Datenvolumen deines Mobilfunktarifs von pass.telekom.de. Die Seite zeigt nur Zahlen, wenn die Anfrage über das Mobilfunknetz der SIM-Karte läuft, etwa über einen Mobilfunk-Router oder eine Route für pass.telekom.de über ihn. Absenden prüft die Seite jetzt."
       }
+    },
+    "error": {
+      "cannot_connect": "pass.telekom.de war nicht erreichbar.",
+      "no_data": "pass.telekom.de hat ohne Zahlen geantwortet: Die Anfrage läuft nicht über das Mobilfunknetz der SIM-Karte.",
+      "page_changed": "pass.telekom.de hat geantwortet, aber die Zahlen ließen sich nicht lesen. Die Seite hat sich vielleicht geändert.",
+      "unknown": "Unerwarteter Fehler."
+    },
+    "abort": {
+      "single_instance_allowed": "Data Pass ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Intervall"
+        },
+        "data_description": {
+          "scan_interval": "Minuten zwischen zwei Abrufen der Seite."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "remaining": {
+        "name": "Zur Verfügung",
+        "state_attributes": {
+          "passes": {
+            "name": "Pässe"
+          }
+        }
+      },
+      "total": {
+        "name": "Gesamt"
+      },
+      "used_month": {
+        "name": "Verbraucht"
+      },
+      "period_start": {
+        "name": "Periodenstart"
+      },
+      "period_end": {
+        "name": "Periodenende"
+      },
+      "download_speed": {
+        "name": "Download-Speed"
+      },
+      "billing_month": {
+        "name": "Abrechnungsmonat"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "pass.telekom.de war nicht erreichbar: {error}"
+    },
+    "no_data": {
+      "message": "pass.telekom.de hat ohne Zahlen geantwortet; die Anfrage läuft nicht über das Mobilfunknetz der SIM-Karte."
+    },
+    "page_changed": {
+      "message": "Die Zahlen von pass.telekom.de ließen sich nicht lesen: {error}"
+    }
+  },
+  "issues": {
+    "no_data": {
+      "title": "Data Pass bekommt keine Zahlen",
+      "description": "pass.telekom.de antwortet ohne Zahlen. Die Seite zeigt sie nur, wenn die Anfrage über das Mobilfunknetz der SIM-Karte läuft, und die Anfrage von Home Assistant nimmt gerade einen anderen Weg. Prüfe den Mobilfunk-Router und die Route, die pass.telekom.de über ihn schickt; sie muss IPv4 erfassen. Bis die Seite wieder Zahlen zeigt, sind die Sensoren von Data Pass nicht verfügbar; dann verschwindet dieser Hinweis von selbst."
+    },
+    "page_changed": {
+      "title": "Data Pass kann pass.telekom.de nicht lesen",
+      "description": "pass.telekom.de antwortet mit seiner Datenseite, aber die Zahlen stehen nicht mehr dort, wo Data Pass sie liest: Die Seite hat sich wahrscheinlich geändert. Bis ein Update von Data Pass die neue Seite liest, sind die Sensoren von Data Pass nicht verfügbar. Bitte melde es als Issue auf GitHub."
     }
   }
 }

@@ -2,72 +2,129 @@
 # hassfest only validates this file for core integrations; here it is the
 # Platinum proof: every rule up to Platinum is `done` or `exempt` with a
 # reason, and tests/test_quality_scale.py fails while one is missing or `todo`.
-#
-# Fill in every rule: `done` (a comment where it helps, e.g. how it is done),
-# or `status: exempt` with a `comment` saying why it does not apply.
 rules:
   # Bronze
-  action-setup: todo
-  appropriate-polling: todo
-  brands: todo
-  common-modules: todo
-  config-flow: todo
-  config-flow-test-coverage: todo
-  dependency-transparency: todo
-  docs-actions: todo
-  docs-conditions: todo
-  docs-high-level-description: todo
-  docs-installation-instructions: todo
-  docs-removal-instructions: todo
-  entity-event-setup: todo
-  entity-unique-id: todo
-  has-entity-name: todo
-  runtime-data: todo
-  test-before-configure: todo
-  test-before-setup: todo
-  unique-config-entry: todo
+  action-setup:
+    status: exempt
+    comment: The integration registers no actions.
+  appropriate-polling:
+    status: done
+    comment: One fetch an hour by default (option, 15 min to 24 h); the page itself counts with a delay.
+  brands:
+    status: done
+    comment: custom_components/data_pass/brand/icon.png and icon@2x.png.
+  common-modules:
+    status: done
+    comment: api.py (page), coordinator.py (DataUpdateCoordinator), sensor.py.
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency:
+    status: done
+    comment: beautifulsoup4, pinned to the version Home Assistant's scrape integration uses.
+  docs-actions:
+    status: exempt
+    comment: The integration registers no actions.
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  entity-event-setup:
+    status: exempt
+    comment: The entities subscribe to nothing; the coordinator updates them.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure:
+    status: done
+    comment: The config flow fetches both pages before it creates the entry.
+  test-before-setup:
+    status: done
+    comment: async_config_entry_first_refresh raises ConfigEntryNotReady.
+  unique-config-entry:
+    status: done
+    comment: single_config_entry in the manifest; the page shows the SIM card the request goes over.
 
   # Silver
-  action-exceptions: todo
-  config-entry-unloading: todo
-  docs-configuration-parameters: todo
-  docs-installation-parameters: todo
-  entity-unavailable: todo
-  integration-owner: todo
-  log-when-unavailable: todo
-  parallel-updates: todo
-  reauthentication-flow: todo
+  action-exceptions:
+    status: exempt
+    comment: The integration registers no actions.
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: done
+    comment: README, Installation parameters (the interval).
+  docs-installation-parameters:
+    status: done
+    comment: The config flow asks for nothing; the README says what it tests.
+  entity-unavailable:
+    status: done
+    comment: CoordinatorEntity; a failed fetch makes every sensor unavailable.
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: The coordinator logs once when fetching fails and once when it works again.
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: The page needs no credentials.
   test-coverage:
-    status: todo
+    status: done
     comment: CI fails below 95 %.
 
   # Gold
-  devices: todo
-  diagnostics: todo
-  discovery: todo
-  discovery-update-info: todo
-  docs-data-update: todo
-  docs-examples: todo
-  docs-known-limitations: todo
-  docs-supported-devices: todo
-  docs-supported-functions: todo
-  docs-triggers: todo
-  docs-troubleshooting: todo
-  docs-use-cases: todo
-  dynamic-devices: todo
-  entity-category: todo
-  entity-device-class: todo
-  entity-disabled-by-default: todo
-  entity-translations: todo
-  exception-translations: todo
-  icon-translations: todo
-  reconfiguration-flow: todo
-  repair-issues: todo
-  stale-devices: todo
+  devices:
+    status: done
+    comment: One service device per entry.
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: A web page cannot be discovered.
+  discovery-update-info:
+    status: exempt
+    comment: A web page cannot be discovered.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices:
+    status: exempt
+    comment: A service, no devices; the README names which SIM cards the page serves.
+  docs-supported-functions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no triggers of its own.
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: One fixed service device per entry.
+  entity-category:
+    status: exempt
+    comment: Every sensor is a primary figure of the tariff.
+  entity-device-class: done
+  entity-disabled-by-default:
+    status: exempt
+    comment: Every sensor is a figure people use; none is noisy.
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow:
+    status: exempt
+    comment: Nothing to reconfigure; the interval is an option.
+  repair-issues:
+    status: done
+    comment: no_data (the request does not go over the SIM card) and page_changed.
+  stale-devices:
+    status: exempt
+    comment: One fixed service device per entry.
 
   # Platinum
-  async-dependency: todo
-  inject-websession: todo
+  async-dependency:
+    status: done
+    comment: aiohttp from Home Assistant; beautifulsoup4 parses in memory without I/O.
+  inject-websession:
+    status: done
+    comment: async_get_clientsession(hass, family=AF_INET).
   strict-typing:
-    status: todo
+    status: done
     comment: mypy --strict runs in CI (mypy.ini).

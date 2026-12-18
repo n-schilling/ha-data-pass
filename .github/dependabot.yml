@@ -21,3 +21,5 @@ updates:
       - dependency-name: homeassistant
       - dependency-name: home-assistant-frontend
       - dependency-name: pytest-homeassistant
+      # Pinned by Home Assistant's scrape integration: moves with it
+      - dependency-name: beautifulsoup4

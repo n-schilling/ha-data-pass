@@ -3,8 +3,7 @@
   "name": "Data Pass",
   "after_dependencies": [
     "frontend",
-    "lovelace",
-    "panel_custom"
+    "lovelace"
   ],
   "codeowners": [
     "@n-schilling"
@@ -15,8 +14,11 @@
   ],
   "documentation": "https://github.com/n-schilling/ha-data-pass",
   "integration_type": "service",
-  "iot_class": "calculated",
+  "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/n-schilling/ha-data-pass/issues",
-  "requirements": [],
+  "requirements": [
+    "beautifulsoup4==4.15.0"
+  ],
+  "single_config_entry": true,
   "version": "0.1.0"
 }

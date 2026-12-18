@@ -1,0 +1,27 @@
+{
+  "entity": {
+    "sensor": {
+      "remaining": {
+        "default": "mdi:signal-cellular-3"
+      },
+      "total": {
+        "default": "mdi:sim"
+      },
+      "used_month": {
+        "default": "mdi:chart-donut"
+      },
+      "period_start": {
+        "default": "mdi:calendar-start"
+      },
+      "period_end": {
+        "default": "mdi:calendar-end"
+      },
+      "download_speed": {
+        "default": "mdi:speedometer"
+      },
+      "billing_month": {
+        "default": "mdi:calendar-month"
+      }
+    }
+  }
+}
