@@ -1,0 +1,9 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Sets up Data Pass."
+      }
+    }
+  }
+}

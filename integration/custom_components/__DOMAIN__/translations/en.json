@@ -1,9 +1,0 @@
-{
-  "config": {
-    "step": {
-      "user": {
-        "description": "Sets up __NAME__."
-      }
-    }
-  }
-}
