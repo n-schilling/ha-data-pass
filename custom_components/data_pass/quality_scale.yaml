@@ -20,7 +20,7 @@ rules:
   config-flow-test-coverage: done
   dependency-transparency:
     status: done
-    comment: beautifulsoup4, pinned to the version Home Assistant's scrape integration uses.
+    comment: beautifulsoup4, at least the version Home Assistant itself depends on.
   docs-actions:
     status: exempt
     comment: The integration registers no actions.
