@@ -1,0 +1,73 @@
+# Integration quality scale, checked against the rules of Home Assistant 2026.11.
+# hassfest only validates this file for core integrations; here it is the
+# Platinum proof: every rule up to Platinum is `done` or `exempt` with a
+# reason, and tests/test_quality_scale.py fails while one is missing or `todo`.
+#
+# Fill in every rule: `done` (a comment where it helps, e.g. how it is done),
+# or `status: exempt` with a `comment` saying why it does not apply.
+rules:
+  # Bronze
+  action-setup: todo
+  appropriate-polling: todo
+  brands: todo
+  common-modules: todo
+  config-flow: todo
+  config-flow-test-coverage: todo
+  dependency-transparency: todo
+  docs-actions: todo
+  docs-conditions: todo
+  docs-high-level-description: todo
+  docs-installation-instructions: todo
+  docs-removal-instructions: todo
+  entity-event-setup: todo
+  entity-unique-id: todo
+  has-entity-name: todo
+  runtime-data: todo
+  test-before-configure: todo
+  test-before-setup: todo
+  unique-config-entry: todo
+
+  # Silver
+  action-exceptions: todo
+  config-entry-unloading: todo
+  docs-configuration-parameters: todo
+  docs-installation-parameters: todo
+  entity-unavailable: todo
+  integration-owner: todo
+  log-when-unavailable: todo
+  parallel-updates: todo
+  reauthentication-flow: todo
+  test-coverage:
+    status: todo
+    comment: CI fails below 95 %.
+
+  # Gold
+  devices: todo
+  diagnostics: todo
+  discovery: todo
+  discovery-update-info: todo
+  docs-data-update: todo
+  docs-examples: todo
+  docs-known-limitations: todo
+  docs-supported-devices: todo
+  docs-supported-functions: todo
+  docs-triggers: todo
+  docs-troubleshooting: todo
+  docs-use-cases: todo
+  dynamic-devices: todo
+  entity-category: todo
+  entity-device-class: todo
+  entity-disabled-by-default: todo
+  entity-translations: todo
+  exception-translations: todo
+  icon-translations: todo
+  reconfiguration-flow: todo
+  repair-issues: todo
+  stale-devices: todo
+
+  # Platinum
+  async-dependency: todo
+  inject-websession: todo
+  strict-typing:
+    status: todo
+    comment: mypy --strict runs in CI (mypy.ini).

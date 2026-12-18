@@ -1,0 +1,22 @@
+{
+  "domain": "__DOMAIN__",
+  "name": "__NAME__",
+  "after_dependencies": [
+    "frontend",
+    "lovelace",
+    "panel_custom"
+  ],
+  "codeowners": [
+    "@n-schilling"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/n-schilling/__REPO__",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/n-schilling/__REPO__/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

@@ -1,0 +1,25 @@
+name: __NAME__
+version: "0.1.0"
+slug: __SLUG__
+description: One sentence on what the app does
+url: https://github.com/n-schilling/__REPO__
+homeassistant: 2026.12.0
+arch:
+  - aarch64
+  - amd64
+init: false
+# The web page, for administrators only
+ingress: true
+panel_icon: mdi:application
+panel_title: __NAME__
+# The smallest Supervisor role that works (ADR-0004): leave out what is not needed
+# hassio_api: true
+# hassio_role: default
+services:
+  - mqtt:need
+options:
+  discovery_prefix: homeassistant
+  log_level: info
+schema:
+  discovery_prefix: str
+  log_level: list(debug|info|warning|error)
