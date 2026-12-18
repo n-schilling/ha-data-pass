@@ -1,13 +1,10 @@
-// Data Pass card: the basics of the integration for every user (STANDARD §7, the
+// Data Pass card: how much mobile data is left, for every user (STANDARD §7, the
 // dashboard card). It only reads entities, changes nothing and uses none of the
-// administrators' commands. Controls for what every user may operate on these
-// entities anyway (media control) and a view with live data no entity holds are
-// the two exceptions: STANDARD §7 says how.
+// administrators' commands.
 //
-// Skeleton from the repository template. Fill in: the keys in _data(), the parts
-// in _view() with their order of importance, the options in DEFAULTS, the editor
-// and both languages. The frame (finding entities, sizes, measuring, the editor's
-// shape) stays as it is.
+// Written for a resident: one line says what is left of how much, one when new
+// data comes. The calendar month and the speed need explaining and are off by
+// default.
 (() => {
   const DOMAIN = "data_pass";
   const TAG = "data-pass-card";
@@ -17,51 +14,82 @@
 
   const TEXTS = {
     en: {
-      name: "Data Pass",
-      description: "The state of Data Pass at a glance.",
-      title: "Data Pass",
+      name: "Mobile data",
+      description: "How much mobile data is left and when new data comes.",
+      title: "Mobile data",
       missing: "Data Pass is not set up.",
-      problemOne: "1 sensor unreachable",
-      problemMany: "{count} sensors unreachable",
+      left: "{left} of {total} left",
+      leftShort: "{left} left",
+      empty: "Used up: mobile internet is slow until {date}",
+      emptyShort: "Used up",
+      low: "Almost used up",
+      unknown: "No current figures right now",
+      renews: "New data in {days} days, on {date}",
+      renewsOne: "New data tomorrow, on {date}",
+      renewsToday: "New data today",
+      daysShort: "{days} days left",
+      passLeft: "{name}: {left} left",
+      passUnlimited: "{name}: unlimited",
+      month: "Used this month: {used}",
+      speed: "Speed: {speed}",
       size: "Size",
       sizeAuto: "By the space the card gets",
       sizeSmall: "Small",
       sizeMedium: "Medium",
       sizeLarge: "Large",
       section: "What to show",
-      show_summary: "Overall state",
-      show_items: "Items",
-      show_details: "Details of each item",
-      show_problem: "Unreachable sensors",
+      show_bar: "Bar of what is left",
+      show_period: "When new data comes",
+      show_passes: "Booked passes",
+      show_month: "Used this month",
+      show_speed: "Speed",
     },
     de: {
-      name: "Data Pass",
-      description: "Der Zustand von Data Pass auf einen Blick.",
-      title: "Data Pass",
+      name: "Mobile Daten",
+      description: "Wie viel mobiles Datenvolumen übrig ist und wann neues kommt.",
+      title: "Mobile Daten",
       missing: "Data Pass ist nicht eingerichtet.",
-      problemOne: "1 Sensor nicht erreichbar",
-      problemMany: "{count} Sensoren nicht erreichbar",
+      left: "{left} von {total} übrig",
+      leftShort: "{left} übrig",
+      empty: "Aufgebraucht: Mobiles Internet ist bis {date} langsam",
+      emptyShort: "Aufgebraucht",
+      low: "Fast aufgebraucht",
+      unknown: "Gerade kein aktueller Stand",
+      renews: "Neues Datenvolumen in {days} Tagen, am {date}",
+      renewsOne: "Neues Datenvolumen morgen, am {date}",
+      renewsToday: "Neues Datenvolumen heute",
+      daysShort: "noch {days} Tage",
+      passLeft: "{name}: {left} übrig",
+      passUnlimited: "{name}: unbegrenzt",
+      month: "Diesen Monat verbraucht: {used}",
+      speed: "Geschwindigkeit: {speed}",
       size: "Größe",
       sizeAuto: "Nach dem Platz, den die Karte bekommt",
       sizeSmall: "Klein",
       sizeMedium: "Mittel",
       sizeLarge: "Groß",
       section: "Was gezeigt wird",
-      show_summary: "Gesamtzustand",
-      show_items: "Einträge",
-      show_details: "Details je Eintrag",
-      show_problem: "Nicht erreichbare Sensoren",
+      show_bar: "Balken mit dem Rest",
+      show_period: "Wann neues Datenvolumen kommt",
+      show_passes: "Gebuchte Pässe",
+      show_month: "Diesen Monat verbraucht",
+      show_speed: "Geschwindigkeit",
     },
   };
 
-  // What informs is on, what only matters in a problem or to an administrator is off
+  // What informs is on; figures that need explaining (the calendar month, the speed) are off
   const DEFAULTS = {
     size: "auto",
-    show_summary: true,
-    show_items: true,
-    show_details: true,
-    show_problem: false,
+    show_bar: true,
+    show_period: true,
+    show_passes: true,
+    show_month: false,
+    show_speed: false,
   };
+  const PARTS = ["show_bar", "show_period", "show_passes", "show_month", "show_speed"];
+  // Below this share of the volume the card asks for attention
+  const LOW = 0.1;
+  const DAY = 86400000;
 
   // The language of the last card that got its data, for the editor's labels
   let language = "en";
@@ -69,6 +97,10 @@
   const fill = (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
   const esc = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const number = (entity) => {
+    const value = parseFloat(entity?.state);
+    return Number.isFinite(value) ? value : null;
+  };
 
   const STYLE = `
     :host { display: block; height: 100%; }
@@ -78,18 +110,21 @@
     .head ha-icon { color: var(--secondary-text-color); --mdc-icon-size: 20px; }
     .title { flex: 1; font-size: var(--ha-font-size-l); font-weight: var(--ha-font-weight-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pill { font-size: var(--ha-font-size-s); padding: 2px 10px; border-radius: 999px; white-space: nowrap;
-      background: rgba(var(--rgb-primary-text-color), 0.06); color: var(--secondary-text-color); }
-    .row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--divider-color); cursor: pointer; }
-    .head + .row, .head + .line { margin-top: 10px; }
+      background: rgba(var(--rgb-primary-text-color), 0.06); color: var(--warning-color); }
+    .main { margin-top: 10px; cursor: pointer; }
+    .figure { font-size: var(--ha-font-size-xl); font-weight: var(--ha-font-weight-medium); }
+    .low { color: var(--warning-color); }
+    .bar { height: 8px; border-radius: 4px; margin-top: 8px; background: rgba(var(--rgb-primary-text-color), 0.08); overflow: hidden; }
+    .bar span { display: block; height: 100%; border-radius: 4px; background: var(--primary-color); }
+    .bar span.low { background: var(--warning-color); }
+    .info { margin-top: 8px; font-size: var(--ha-font-size-s); color: var(--secondary-text-color); }
+    .info + .info { margin-top: 2px; }
     .who { flex: 1; min-width: 0; }
     .name { font-size: var(--ha-font-size-m); font-weight: var(--ha-font-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .detail { font-size: var(--ha-font-size-s); color: var(--secondary-text-color); }
-    .line { padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--divider-color); font-size: var(--ha-font-size-s); color: var(--secondary-text-color); }
-    .line.problem { color: var(--warning-color); }
-    .line ha-icon { --mdc-icon-size: 16px; margin-right: 6px; }
-    .small { display: flex; align-items: center; gap: 10px; height: 100%; }
+    .small { display: flex; align-items: center; gap: 10px; height: 100%; cursor: pointer; }
     .small ha-icon { color: var(--secondary-text-color); }
     .small .sub { font-size: var(--ha-font-size-s); color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .small .sub.low { color: var(--warning-color); }
     .missing { color: var(--secondary-text-color); font-size: var(--ha-font-size-m); }
   `;
 
@@ -122,13 +157,7 @@
               },
             },
           },
-          {
-            type: "expandable",
-            name: "parts",
-            title: t.section,
-            flatten: true,
-            schema: ["show_summary", "show_items", "show_details", "show_problem"].map(bool),
-          },
+          { type: "expandable", name: "parts", title: t.section, flatten: true, schema: PARTS.map(bool) },
         ],
         computeLabel: (field) => texts(language)[field.name] ?? field.name,
       };
@@ -175,7 +204,7 @@
         this._render();
       });
       this._observer.observe(this);
-      // A tap on a row opens Home Assistant's own dialog of the entity: reading, no action
+      // A tap on the figure opens Home Assistant's own dialog of the entity: reading, no action
       this.shadowRoot.addEventListener("click", (event) => {
         const row = event.target.closest?.("[data-entity]");
         if (!row) return;
@@ -195,22 +224,27 @@
     }
 
     // What the entities say, found by the integration's own translation keys so that
-    // a renamed entity or another language changes nothing. Fill in the keys.
+    // a renamed entity or another language changes nothing
     _data() {
       const hass = this._hass;
       const own = Object.values(hass.entities || {}).filter((entry) => entry.platform === DOMAIN);
-      const states = (key) =>
-        own
-          .filter((entry) => entry.translation_key === key)
-          .map((entry) => hass.states[entry.entity_id])
-          .filter(Boolean);
-      const summary = states("summary")[0];
-      if (!summary) return null;
-      const problem = states("unreachable")[0];
+      const state = (key) => {
+        const entry = own.find((item) => item.translation_key === key);
+        return entry ? hass.states[entry.entity_id] : undefined;
+      };
+      const remaining = state("remaining");
+      if (!remaining) return null;
+      const total = state("total");
+      const end = state("period_end");
       return {
-        summary,
-        items: states("item"),
-        problem: problem?.state === "on" ? (problem.attributes.entities || []).length || 1 : 0,
+        remaining,
+        total,
+        month: state("used_month"),
+        speed: state("download_speed"),
+        left: number(remaining),
+        whole: number(total),
+        end: end && !Number.isNaN(Date.parse(end.state)) ? end.state : null,
+        passes: Array.isArray(remaining.attributes.passes) ? remaining.attributes.passes : [],
       };
     }
 
@@ -218,7 +252,9 @@
       if (!this._hass || !this.isConnected) return;
       const data = this._data();
       const fixed = this._layout === "grid";
-      const key = JSON.stringify([data, this._config, this._hass.language, fixed, this.clientWidth, this.clientHeight]);
+      // The day is part of the key: "in 3 days" changes at midnight without a new state
+      const day = Math.floor(Date.now() / DAY);
+      const key = JSON.stringify([data, this._config, this._hass.language, fixed, this.clientWidth, this.clientHeight, day]);
       if (key === this._key) return;
       this._key = key;
       const root = this.shadowRoot;
@@ -271,6 +307,22 @@
       }
     }
 
+    // A date as the user's profile writes it, in Home Assistant's time zone unless
+    // the profile asks for the browser's
+    _date(value) {
+      const locale = this._hass.locale || {};
+      const zone = locale.time_zone === "local" ? undefined : this._hass.config?.time_zone;
+      return new Intl.DateTimeFormat(locale.language || this._hass.language, { day: "2-digit", month: "2-digit", timeZone: zone }).format(
+        new Date(value),
+      );
+    }
+
+    // A volume in GB, in the profile's number format
+    _volume(value) {
+      const lang = this._hass.locale?.language || this._hass.language;
+      return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(value)} GB`;
+    }
+
     // The card in one size. Every part asks its option first; a state reads as Home
     // Assistant writes it (formatEntityState), in the user's language and formats.
     _view(data, size) {
@@ -278,26 +330,53 @@
       const c = this._config;
       const title = c.title || t.title;
       const state = (entity) => this._hass.formatEntityState?.(entity) ?? entity.state;
-      const name = (entity) => entity.attributes.friendly_name || entity.entity_id;
+      const known = data.left !== null && data.whole !== null && data.whole > 0;
+      const share = known ? Math.max(0, Math.min(1, data.left / data.whole)) : 0;
+      const empty = known && data.left <= 0;
+      const low = known && share < LOW;
+      const days = data.end ? Math.max(0, Math.ceil((Date.parse(data.end) - Date.now()) / DAY)) : null;
+      const entity = esc(data.remaining.entity_id);
       if (size === "small") {
         // The second line from most to least: the first that fits is shown
-        const lines = [[c.show_summary ? state(data.summary) : "", c.show_items ? String(data.items.length) : ""].filter(Boolean).join(", ")];
-        if (c.show_summary && c.show_items) lines.push(state(data.summary));
-        return `<div class="small"><ha-icon icon="mdi:application"></ha-icon><div class="who"><div class="name">${esc(title)}</div>` +
-          `<div class="sub" data-lines="${esc(JSON.stringify(lines))}">${esc(lines[0])}</div></div></div>`;
+        const short = !known ? t.unknown : empty ? t.emptyShort : fill(t.leftShort, { left: state(data.remaining) });
+        const lines = [];
+        if (known && !empty && c.show_period && days !== null) lines.push(`${short} · ${fill(t.daysShort, { days })}`);
+        lines.push(short);
+        return `<div class="small" data-entity="${entity}"><ha-icon icon="mdi:signal-cellular-3"></ha-icon><div class="who"><div class="name">${esc(title)}</div>` +
+          `<div class="sub${low ? " low" : ""}" data-lines="${esc(JSON.stringify(lines))}">${esc(lines[0])}</div></div></div>`;
       }
-      const large = size === "large";
-      let html = `<div class="head"><ha-icon icon="mdi:application"></ha-icon><div class="title">${esc(title)}</div>` +
-        (c.show_summary ? `<span class="pill">${esc(state(data.summary))}</span>` : "") + `</div>`;
-      if (c.show_items) {
-        for (const item of data.items) {
-          html += `<div class="row" data-entity="${esc(item.entity_id)}"><div class="who"><div class="name">${esc(name(item))}</div>` +
-            (large && c.show_details ? `<div class="detail">${esc(state(item))}</div>` : "") + `</div></div>`;
+      // The headline in one line: what is left of how much, or why there is no figure
+      let figure;
+      if (!known) figure = t.unknown;
+      else if (empty) figure = data.end ? fill(t.empty, { date: this._date(data.end) }) : t.emptyShort;
+      // The tariff's volume as a plain number: Home Assistant would pad it with decimals
+      else figure = fill(t.left, { left: state(data.remaining), total: this._volume(data.whole) });
+      let html = `<div class="head"><ha-icon icon="mdi:signal-cellular-3"></ha-icon><div class="title">${esc(title)}</div>` +
+        (low && !empty ? `<span class="pill">${esc(t.low)}</span>` : "") + `</div>`;
+      html += `<div class="main" data-entity="${entity}"><div class="figure${low ? " low" : ""}">${esc(figure)}</div>`;
+      if (c.show_bar && known) {
+        html += `<div class="bar"><span class="${low ? "low" : ""}" style="width: ${(share * 100).toFixed(1)}%"></span></div>`;
+      }
+      html += `</div>`;
+      if (c.show_period && days !== null && known && !empty) {
+        const text = days === 0 ? t.renewsToday : fill(days === 1 ? t.renewsOne : t.renews, { days, date: this._date(data.end) });
+        html += `<div class="info">${esc(text)}</div>`;
+      }
+      if (size !== "large") return html;
+      // Booked passes beside the tariff's own volume, which the headline already counts
+      if (c.show_passes) {
+        for (const item of data.passes.slice(1)) {
+          const text = item.unlimited
+            ? fill(t.passUnlimited, { name: item.name })
+            : fill(t.passLeft, { name: item.name, left: this._volume(item.remaining) });
+          html += `<div class="info">${esc(text)}</div>`;
         }
       }
-      if (large && c.show_problem && data.problem) {
-        html += `<div class="line problem"><ha-icon icon="mdi:alert-outline"></ha-icon>` +
-          `${esc(data.problem === 1 ? t.problemOne : fill(t.problemMany, { count: data.problem }))}</div>`;
+      if (c.show_month && number(data.month) !== null) {
+        html += `<div class="info">${esc(fill(t.month, { used: state(data.month) }))}</div>`;
+      }
+      if (c.show_speed && data.speed && !["unknown", "unavailable"].includes(data.speed.state)) {
+        html += `<div class="info">${esc(fill(t.speed, { speed: data.speed.state }))}</div>`;
       }
       return html;
     }

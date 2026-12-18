@@ -1,10 +1,13 @@
-"""Check the page and the card in a real browser against a throwaway Home Assistant.
+"""Check the dashboard card in a real browser against a throwaway Home Assistant.
 
-Starts Home Assistant with made-up data in a temporary directory, reachable
-from this machine only (see run_hass.py), drives the page and a dashboard with
-the card with Playwright and checks what they show and what reaches the integration. Home Assistant is
-stopped through its own stop action at the end, also after a failure. Never
-point it at a real Home Assistant.
+Starts a stand-in of pass.telekom.de with made-up figures and Home Assistant in a
+temporary directory, reachable from this machine only (see run_hass.py, which
+sends every request for the page to the stand-in), sets up the integration,
+drives a dashboard with the card with Playwright and checks what it shows. The
+stand-in changes for real (almost used up, no figures) and the integration notices
+it by itself, so the cards are read in every size with the integration's own data.
+Home Assistant is stopped through its own stop action at the end, also after a
+failure. Never point it at a real Home Assistant.
 
 Usage (from the repository root, with the packages of requirements_panel.txt):
 
@@ -14,9 +17,6 @@ Usage (from the repository root, with the packages of requirements_panel.txt):
 --screenshots writes the pictures of the README into DIR (docs/screenshots).
 --keep leaves the temporary directory for a look at the log.
 --only runs just the checks whose name contains TEXT, while working on one.
-
-Skeleton from the repository template: fill in _configuration, Instance._seed
-and check_page for this integration; the rest stays as it is.
 """
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ import argparse
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-import json
+from datetime import UTC, datetime, timedelta
+import os
 from pathlib import Path
-import re
 import shutil
 import socket
 import subprocess
@@ -38,49 +38,69 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import aiohttp
+from aiohttp import web
 from playwright.async_api import Browser, Page, async_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 DOMAIN = "data_pass"
 INTEGRATION = ROOT / "custom_components" / DOMAIN
-# The sidebar path of the page and its custom element
-PANEL_PATH = "data-pass"
-PANEL = "data-pass-panel"
-# The dashboard card and the dashboard the checks put it on
+FIXTURES = ROOT / "tests" / "fixtures"
 CARD = "data-pass-card"
 DASHBOARD = "card-check"
 TITLE = "Data Pass"
 TIME_ZONE = ZoneInfo("Europe/Berlin")
-# Accounts of the throwaway instance; it listens on 127.0.0.1 only and is deleted afterwards
+# The entity the checks refresh to make the integration fetch again
+REMAINING = "sensor.data_pass_remaining"
+
 ADMIN = ("admin", "panel-check-admin")
 USER = ("user", "panel-check-user")
-# An iPhone's notch (47 px) and home bar (34 px), set the way Home Assistant's own
-# debug setting sets them
-SAFE_AREA = """() => {
-  const style = document.createElement("style");
-  style.textContent = ":root { --app-safe-area-inset-top: 47px !important; --app-safe-area-inset-bottom: 34px !important; }";
-  document.head.append(style);
-}"""
-# Where Home Assistant's frame of the page lies: top and bottom of the frame, the
-# height of its header, the bottom of its bar at the bottom (or of the frame without one)
-FRAME_BOXES = f"""() => {{
-  const find = (root, name) => {{
-    for (const el of root.querySelectorAll("*")) {{
-      if (el.localName === name) return el;
-      const inner = el.shadowRoot && find(el.shadowRoot, name);
-      if (inner) return inner;
-    }}
-    return null;
-  }};
-  const frame = find(find(document, "{PANEL}").shadowRoot, "hass-tabs-subpage");
-  const box = (el) => el.getBoundingClientRect();
-  const bar = frame.shadowRoot.querySelector("#tabbar.bottom-bar");
-  return {{
-    frame: [Math.round(box(frame).top), Math.round(box(frame).bottom)],
-    toolbar: Math.round(box(frame.shadowRoot.querySelector(".toolbar")).height),
-    bottom: Math.round(box(bar || frame).bottom),
-  }};
-}}"""
+
+
+class StandIn:
+    """pass.telekom.de with made-up figures; `state` says what it answers.
+
+    "figures": 31,42 of 50 GB and a booked pass; "low": 2,1 of 50 GB; "notice": the
+    notice the page shows to a request that does not come over the SIM card. The
+    period ends nine days from now, so the card has days to count.
+    """
+
+    def __init__(self) -> None:
+        self.state = "figures"
+        self.port = _free_port()
+        self.base = f"http://127.0.0.1:{self.port}"
+        self._runner: web.AppRunner | None = None
+
+    def _home(self) -> str:
+        if self.state == "notice":
+            return (FIXTURES / "notice.html").read_text(encoding="utf-8")
+        html = (FIXTURES / "home_passes.html").read_text(encoding="utf-8")
+        now = datetime.now(UTC)
+        start = int((now - timedelta(days=21)).timestamp() * 1000)
+        end = int((now + timedelta(days=9)).timestamp() * 1000)
+        html = html.replace("1788220800000", str(start)).replace("1790812799000", str(end))
+        if self.state == "low":
+            html = html.replace("31,42", "1,6")
+        return html
+
+    async def _page(self, request: web.Request) -> web.Response:
+        if request.path == "/home":
+            return web.Response(text=self._home(), content_type="text/html")
+        name = "notice.html" if self.state == "notice" else "usage.html"
+        return web.Response(
+            text=(FIXTURES / name).read_text(encoding="utf-8"), content_type="text/html"
+        )
+
+    async def start(self) -> None:
+        app = web.Application()
+        app.router.add_get("/home", self._page)
+        app.router.add_get("/datennutzung", self._page)
+        self._runner = web.AppRunner(app)
+        await self._runner.setup()
+        await web.TCPSite(self._runner, "127.0.0.1", self.port).start()
+
+    async def stop(self) -> None:
+        if self._runner is not None:
+            await self._runner.cleanup()
 
 
 def _free_port() -> int:
@@ -90,7 +110,7 @@ def _free_port() -> int:
 
 
 def _configuration(port: int) -> str:
-    """configuration.yaml of the throwaway instance: made-up entities the integration uses."""
+    """configuration.yaml of the throwaway instance."""
     return f"""homeassistant:
   name: Home
   time_zone: {TIME_ZONE.key}
@@ -104,11 +124,6 @@ frontend:
 config:
 logger:
   default: warning
-template:
-  - binary_sensor:
-      - name: Front door
-        device_class: door
-        state: "off"
 """
 
 
@@ -174,8 +189,9 @@ class Api:
 class Instance:
     """A throwaway Home Assistant with made-up data."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, stand_in: StandIn) -> None:
         self.directory = directory
+        self.stand_in = stand_in
         self.config = directory / "config"
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
@@ -189,16 +205,8 @@ class Instance:
         shutil.copytree(
             INTEGRATION,
             self.config / "custom_components" / DOMAIN,
-            ignore=shutil.ignore_patterns("__pycache__", "BUILD"),
+            ignore=shutil.ignore_patterns("__pycache__"),
         )
-        commit = subprocess.run(
-            ["git", "rev-parse", "--short=12", "HEAD"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout.strip()
-        (self.config / "custom_components" / DOMAIN / "BUILD").write_text(commit or "panel-check")
         (self.config / "configuration.yaml").write_text(_configuration(self.port))
         log = (self.directory / "hass.log").open("wb")
         self.process = subprocess.Popen(
@@ -211,6 +219,7 @@ class Instance:
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
+            env={**os.environ, "DATA_PASS_STAND_IN": self.stand_in.base},
         )
 
     async def start(self, session: aiohttp.ClientSession) -> Api:
@@ -273,11 +282,7 @@ class Instance:
         return access
 
     async def _seed(self, api: Api) -> None:
-        """Made-up data, then the config entry, then a user without administrator rights."""
-        # Areas, trackers, persons ... through the same commands the frontend uses, e.g.
-        # await api.ws(self.token, {"type": "config/area_registry/create", "name": "Office"})
-        # A store the integration reads at setup can be written before the entry is created:
-        # (self.config / ".storage" / DOMAIN).write_text(json.dumps({...}))
+        """The config entry (its test fetch reaches the stand-in), a dashboard, a user."""
         flow = await api.post(self.token, "/api/config/config_entries/flow", {"handler": DOMAIN})
         result = await api.post(self.token, f"/api/config/config_entries/flow/{flow['flow_id']}")
         if result.get("type") != "create_entry" or result["result"]["state"] != "loaded":
@@ -306,6 +311,11 @@ class Instance:
                     "views": [
                         {"path": "plain", "title": "Plain", "cards": [card]},
                         {
+                            "path": "options",
+                            "title": "Options",
+                            "cards": [{**card, "show_month": True, "show_speed": True}],
+                        },
+                        {
                             "path": "sizes",
                             "title": "Sizes",
                             "type": "sections",
@@ -326,7 +336,7 @@ class Instance:
         )
         if not saved["success"]:
             raise RuntimeError(f"Dashboard not saved: {saved}")
-        # A user without administrator rights, for the access check and the card
+        # A user without administrator rights: the card is for every user
         created = await api.ws(
             self.token,
             {"type": "config/auth/create", "name": "Visitor", "group_ids": ["system-users"]},
@@ -339,6 +349,12 @@ class Instance:
                 "username": USER[0],
                 "password": USER[1],
             },
+        )
+
+    async def refresh(self, api: Api) -> None:
+        """Let the integration fetch now, as its schedule would."""
+        await api.post(
+            self.token, "/api/services/homeassistant/update_entity", {"entity_id": REMAINING}
         )
 
     async def stop(self, session: aiohttp.ClientSession) -> None:
@@ -394,16 +410,16 @@ def expect(condition: bool, message: str) -> None:
 async def _open(
     browser: Browser, instance: Instance, user: tuple[str, str], **options: Any
 ) -> Page:
-    """A new page, logged in, on the page."""
+    """A new page, logged in, on the dashboard with the card."""
     context = await browser.new_context(
-        viewport=options.pop("viewport", {"width": 1000, "height": 760}),
+        viewport=options.pop("viewport", {"width": 1000, "height": 1000}),
         device_scale_factor=2,
         locale="en-US",
         timezone_id=TIME_ZONE.key,
         color_scheme=options.pop("color_scheme", "light"),
     )
     page = await context.new_page()
-    await page.goto(f"{instance.base}/{PANEL_PATH}")
+    await page.goto(f"{instance.base}/{DASHBOARD}/plain")
     await page.get_by_label("Username").fill(user[0])
     await page.get_by_label("Password", exact=True).fill(user[1])
     await page.keyboard.press("Enter")
@@ -446,287 +462,211 @@ async def _fits(line: Any) -> bool:
     )
 
 
-async def _ready(page: Page) -> None:
-    """The page is there and Home Assistant's loading screen has faded out."""
-    # The first load of the frontend takes a while on a slow CI machine
-    await page.locator(f"{PANEL} hass-tabs-subpage").wait_for(timeout=90000)
-    await page.locator("#ha-launch-screen").wait_for(state="detached")
+async def _texts(card: Any) -> list[str]:
+    """The lines a card shows, read inside its shadow root."""
+    return [
+        " ".join(text.split())
+        for text in await card.locator(
+            ".figure, .info, .small .name, .small .sub, .pill"
+        ).all_inner_texts()
+    ]
 
 
-STAMP = re.compile(r"As of \d{2}:\d{2}:\d{2}")
-# mdi:refresh and mdi:cog-outline, as Home Assistant and the other pages draw them
-REFRESH_ICON = "M17.65,6.35"
-INTEGRATION_ICON = "M12,8A4,4 0 0,1 16,12"
+async def _shot(page: Page, path: Path) -> None:
+    """The first section of the view as it stands, without scrolling it under the header."""
+    box = await page.locator("hui-grid-section").first.bounding_box()
+    expect(box is not None, "no section to take a picture of")
+    assert box is not None
+    await page.screenshot(path=str(path), clip=box)
 
 
-async def _header(page: Page, where: str, *, phone: bool = False) -> None:
-    """The header of STANDARD.md §7: Home Assistant's frame (hass-tabs-subpage) with
-    the areas as tabs in the header (wide screen) or at the bottom (narrow); with a
-    single area no tabs but the icon (loaded from the integration's brand folder)
-    and the name; at the end stamp, refresh and the integration button, in this
-    order and nothing else."""
-    h: dict[str, Any] = await page.locator(PANEL).evaluate(
-        """el => {
-            const root = el.shadowRoot, frame = root.getElementById("frame");
-            const bar = frame.shadowRoot.getElementById("tabbar");
-            const tabs = bar ? [...bar.querySelectorAll("ha-tab")] : [];
-            const img = root.querySelector("#brand"), name = root.querySelector(".head .name");
-            const box = (e) => e.getBoundingClientRect();
-            return {
-                tabs: tabs.length, active: tabs.filter((t) => t.active).length,
-                bottom: !!bar && bar.classList.contains("bottom-bar"),
-                menu: !!frame.shadowRoot.querySelector("ha-menu-button"),
-                img: !!img, name: name ? name.textContent.trim() : null,
-                before: !!(img && name && (img.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING)),
-                shown: img ? box(img).width : 0,
-                parts: [...root.querySelector("[slot=toolbar-icon]").children].map((c) => ({
-                    tag: c.localName, id: c.id, label: c.getAttribute("label"),
-                    path: c.getAttribute("path") || "", text: c.textContent.trim(),
-                    visible: getComputedStyle(c).display !== "none"})),
-            };
-        }"""
+async def _sizes(page: Page, where: str) -> None:
+    """One row, three rows, six rows; no rows; half as wide: what does not fit is left out."""
+    cards = page.locator(CARD)
+    await cards.nth(2).locator(".head").wait_for()
+    expect(
+        await cards.nth(0).locator(".small").count() == 1, f"{where}: one row is not the small card"
     )
-    expect(h["menu"], f"{where}: no menu button in the frame ({h})")
-    if h["tabs"]:
-        # Several areas: one active, in the header on a wide screen, at the bottom on a narrow one
-        expect(h["tabs"] > 1 and h["active"] == 1, f"{where}: tabs {h}")
-        expect(h["bottom"] == phone, f"{where}: tabs {'not ' if phone else ''}at the bottom ({h})")
-    else:
-        # A single area: icon and name in the header
-        brand = page.locator(f"{PANEL} #brand")
-
-        async def loaded() -> bool:
-            return bool(await brand.evaluate("img => img.complete && img.naturalWidth > 0"))
-
-        await _until(loaded, f"{where}: the icon loads")
-        src = await brand.evaluate("img => img.currentSrc || img.src")
-        expect(
-            f"/api/brands/integration/{DOMAIN}/" in src and "token=" in src,
-            f"{where}: icon from {src!r}",
+    expect(
+        await cards.nth(1).locator(".head").count() == 1, f"{where}: three rows show no headline"
+    )
+    for index in range(3):
+        fits = (
+            await cards.nth(index)
+            .locator("ha-card")
+            .evaluate(
+                "el => el.querySelector('.content').getBoundingClientRect().bottom"
+                " <= el.getBoundingClientRect().bottom + 1"
+            )
         )
-        expect(h["shown"] == 24 and h["before"], f"{where}: 24 px icon left of the name ({h})")
-        expect(h["name"] == TITLE, f"{where}: name {h['name']!r}")
-    shape = [(p["tag"], p["id"]) for p in h["parts"]]
-    expect(
-        shape
-        == [("span", "stamp"), ("ha-icon-button", "refresh"), ("ha-icon-button", "integration")],
-        f"{where}: header ends with {shape}",
+        expect(fits, f"{where}: card {index} cuts off what it shows")
+    spare = await cards.nth(3).evaluate(
+        "el => { const card = el.shadowRoot.querySelector('ha-card');"
+        " const style = getComputedStyle(card);"
+        " return card.clientHeight - parseFloat(style.paddingTop)"
+        " - parseFloat(style.paddingBottom)"
+        " - card.querySelector('.content').scrollHeight; }"
     )
-    stamp, refresh, integration = h["parts"]
-    expect(bool(STAMP.fullmatch(stamp["text"])), f"{where}: stamp {stamp['text']!r}")
-    expect(stamp["visible"] != phone, f"{where}: stamp {'shown' if phone else 'hidden'}")
+    expect(abs(spare) <= 2, f"{where}: a card without rows is {spare} px off its content")
     expect(
-        refresh["label"] == "Refresh" and refresh["path"].startswith(REFRESH_ICON),
-        f"{where}: refresh {refresh}",
-    )
-    expect(
-        integration["label"] == "Integration in Home Assistant"
-        and integration["path"].startswith(INTEGRATION_ICON),
-        f"{where}: integration button {integration}",
+        await _fits(cards.nth(4).locator(".small .sub")), f"{where}: a second line that is cut off"
     )
 
 
-async def check_page(
+async def check_card(
     browser: Browser, instance: Instance, api: Api, shots: Path | None, only: str | None = None
 ) -> Checks:
-    """The checks of the page and the card; add the ones of this integration."""
+    """The card for a user without administrator rights, in every size and state."""
     checks = Checks(only=only)
-    page = await _open(browser, instance, ADMIN)
-    await _ready(page)
-    version = json.loads((INTEGRATION / "manifest.json").read_text())["version"]
+    visitor = await _open(browser, instance, USER)
+    cards = visitor.locator(CARD)
 
-    async def version_line() -> None:
-        text = await page.locator(f"{PANEL} .about").inner_text()
-        expect(text.startswith(f"{TITLE} {version}"), f"version line {text!r}")
+    async def show(view: str) -> None:
+        await visitor.goto(f"{instance.base}/{DASHBOARD}/{view}")
+        await cards.first.locator(".content > *").first.wait_for(timeout=90000)
+        await visitor.locator("#ha-launch-screen").wait_for(state="detached")
 
-    await checks.run("the last line shows name and version from manifest.json", version_line)
+    async def basics() -> None:
+        # Texts inside the card are read through locators: inner_text() of an element
+        # outside does not reach into a shadow root
+        await show("plain")
+        texts = await _texts(cards.first)
+        expect(
+            texts[:2] == ["31.93 GB of 52 GB left", "New data in 9 days, on " + texts[1][-5:]],
+            f"the card reads {texts}",
+        )
+        expect(
+            texts[2:] == ["2 GB Pass: 0.51 GB left", "Unlimited Daypass: unlimited"],
+            f"the passes read {texts[2:]}",
+        )
+        expect(
+            await cards.first.locator("button, ha-button, input, select").count() == 0,
+            "the card has something to change",
+        )
+        # A tap on the figure opens Home Assistant's own dialog of the entity
+        await cards.first.locator(".main").click()
+        await visitor.get_by_role("dialog").first.wait_for()
+        await visitor.keyboard.press("Escape")
+        await show("options")
+        texts = await _texts(cards.first)
+        expect(
+            "Used this month: 18.58 GB" in texts and "Speed: bis zu 50 Mbit/s" in texts,
+            f"the options read {texts}",
+        )
 
-    async def header() -> None:
-        await _header(page, "wide")
-        # Refresh asks again over the WebSocket and moves the stamp
-        before = await page.locator(f"{PANEL} #stamp").inner_text()
-        await page.wait_for_timeout(1100)
-        await page.locator(f"{PANEL} #refresh").click()
-        stamp = page.locator(f"{PANEL} #stamp")
+    await checks.run("the card tells every user what is left and when new data comes", basics)
 
-        async def moved() -> bool:
-            return await stamp.inner_text() != before
+    async def editor() -> None:
+        await show("plain")
+        offered = await visitor.evaluate(
+            f"""() => {{
+              const form = customElements.get('{CARD}').getConfigForm();
+              const names = (schema) => schema.flatMap((f) => f.schema ? names(f.schema) : [f.name]);
+              return {{
+                picker: (window.customCards || []).filter((c) => c.type === '{CARD}').length,
+                fields: names(form.schema),
+                labels: names(form.schema).map((name) => form.computeLabel({{ name }})),
+              }};
+            }}"""
+        )
+        expect(offered["picker"] == 1, "the card is not in the card picker once")
+        expect(
+            not set(offered["fields"]) & set(offered["labels"]),
+            f"an editor field without its text: {offered['labels']}",
+        )
+        # The editor shows what the card does and writes only what differs from it
+        edited = await visitor.evaluate(
+            f"""() => {{
+              const editor = customElements.get('{CARD}').getConfigElement();
+              editor.hass = document.querySelector('home-assistant').hass;
+              editor.setConfig({{ type: 'custom:{CARD}' }});
+              const form = editor.querySelector('ha-form');
+              const shown = {{ ...form.data }};
+              let config = null;
+              editor.addEventListener('config-changed', (e) => {{ config = e.detail.config; }});
+              form.dispatchEvent(new CustomEvent('value-changed', {{
+                detail: {{ value: {{ ...shown, show_bar: false }} }},
+              }}));
+              return {{ shown, config }};
+            }}"""
+        )
+        expect(
+            edited["shown"]["show_bar"] is True and edited["shown"]["show_month"] is False,
+            f"the editor does not show the defaults: {edited['shown']}",
+        )
+        expect(
+            edited["config"] == {"type": f"custom:{CARD}", "show_bar": False},
+            f"the editor wrote {edited['config']}",
+        )
 
-        await _until(moved, "a new stamp after refresh")
-        # The integration button opens Home Assistant's page of the integration inside the app
-        await page.evaluate("window.__noReload = true")
-        await page.locator(f"{PANEL} #integration").click()
-        await page.wait_for_url(f"**/config/integrations/integration/{DOMAIN}")
-        expect(await page.evaluate("window.__noReload === true"), "the button reloaded the page")
-        await page.go_back()
-        await _ready(page)
+    await checks.run("the card picker lists it once, the editor shows the defaults", editor)
 
-    await checks.run(
-        "header: Home Assistant's frame, icon and name or the areas; stamp, refresh, integration",
-        header,
-    )
-    if shots is not None:
-        await page.screenshot(path=shots / "overview.png")
+    async def sizes() -> None:
+        await show("sizes")
+        await _sizes(visitor, "figures")
+        if shots is not None:
+            await _shot(visitor, shots / "card.png")
+
+    await checks.run("the card shows what fits in one, three and six rows", sizes)
+
+    async def low_for_real() -> None:
+        # The stand-in has little left; the integration fetches and the cards follow
+        await show("sizes")
+        instance.stand_in.state = "low"
+        await instance.refresh(api)
+        pill = cards.nth(2).locator(".pill")
+        await pill.wait_for(timeout=20000)
+        expect(await pill.inner_text() == "Almost used up", "no word that it is almost used up")
+        expect(await cards.nth(0).locator(".sub.low").count() == 1, "the small card marks nothing")
+        await _sizes(visitor, "low")
+        if shots is not None:
+            await _shot(visitor, shots / "card-low.png")
+        # No figures: the page answers with its notice, the sensors are unavailable
+        instance.stand_in.state = "notice"
+        await instance.refresh(api)
+        figure = cards.nth(2).locator(".figure")
+
+        async def unknown() -> bool:
+            return await figure.inner_text() == "No current figures right now"
+
+        await _until(unknown, "the card saying it has no current figures", 20)
+        await _sizes(visitor, "notice")
+        # And back
+        instance.stand_in.state = "figures"
+        await instance.refresh(api)
+
+        async def back() -> bool:
+            # Home Assistant writes a no-break space between number and unit
+            return " ".join((await figure.inner_text()).split()) == "31.93 GB of 52 GB left"
+
+        try:
+            await _until(back, "the figures back on the card", 30)
+        except AssertionError as err:
+            raise AssertionError(f"{err}: {await _texts(cards.nth(2))}") from None
+        expect(
+            await cards.nth(2).locator(".pill").count() == 0,
+            "a warning left after the figures came back",
+        )
+
+    await checks.run("almost used up and no figures, brought about at the stand-in", low_for_real)
 
     async def dark_and_phone() -> None:
         for name, options in (
-            ("overview-dark.png", {"color_scheme": "dark"}),
-            ("overview-mobile.png", {"viewport": {"width": 390, "height": 760}}),
+            ("card-dark.png", {"color_scheme": "dark"}),
+            ("card-mobile.png", {"viewport": {"width": 390, "height": 760}}),
         ):
-            other = await _open(browser, instance, ADMIN, **options)
-            await _ready(other)
-            phone = "viewport" in options
-            await _header(other, name, phone=phone)
-            if phone:
-                wide = await other.evaluate(
-                    "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-                )
-                expect(wide <= 0, f"{name}: the page scrolls sideways by {wide} px")
+            other = await _open(browser, instance, USER, **options)
+            await other.locator(CARD).first.locator(".figure").wait_for(timeout=90000)
+            wide = await other.evaluate(
+                "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+            )
+            expect(wide <= 0, f"{name}: the page scrolls sideways by {wide} px")
             if shots is not None:
-                await other.screenshot(path=shots / name)
+                await other.locator(CARD).first.screenshot(path=str(shots / name))
             await other.context.close()
 
     await checks.run("dark mode and phone width", dark_and_phone)
-
-    async def phone_with_safe_area() -> None:
-        # An iPhone's notch and rounded corners, set as Home Assistant's own debug
-        # setting sets them: the frame keeps clear of them once, as on Home
-        # Assistant's own pages, and its bar at the bottom stays on the screen
-        other = await _open(browser, instance, ADMIN, viewport={"width": 390, "height": 844})
-        await _ready(other)
-        await other.evaluate(SAFE_AREA)
-        await other.wait_for_timeout(500)
-        got = await other.evaluate(FRAME_BOXES)
-        expect(got["frame"] == [0, 844], f"the frame is moved: {got}")
-        expect(
-            got["toolbar"] == 56 + 47, f"the header does not keep clear of the notch once: {got}"
-        )
-        expect(got["bottom"] == 844, f"the bar at the bottom is off the screen: {got}")
-        await other.context.close()
-
-    await checks.run(
-        "phone with a notch: header and bottom bar as on Home Assistant's pages",
-        phone_with_safe_area,
-    )
-
-    async def no_page_for_users() -> None:
-        visitor = await _open(browser, instance, USER)
-        await visitor.wait_for_timeout(3000)
-        expect(await visitor.locator(PANEL).count() == 0, "page shown to a non-administrator")
-        await visitor.context.close()
-
-    await checks.run("users without administrator rights get no page", no_page_for_users)
-
-    async def card_for_every_user() -> None:
-        # A user without administrator rights: the card reads entities only. A card
-        # with controls (STANDARD §7) checks instead that exactly those are there,
-        # presses each one and expects no error on the card; what only changes the
-        # view (zoom, a level) is no control. A view with live data is opened as this
-        # user too and must show nothing that is for administrators.
-        # Texts inside the card are read through locators: inner_text() of an
-        # element outside does not reach into a shadow root.
-        # A second check brings the state the card is there for about for real
-        # (the stand-in of the outside world changes, the integration notices it)
-        # and reads the cards in every size, then the same back again: a changed
-        # copy of hass alone does not show what the card draws in the room it has.
-        visitor = await _open(browser, instance, USER)
-        try:
-            await visitor.goto(f"{instance.base}/{DASHBOARD}/plain")
-            cards = visitor.locator(CARD)
-            await cards.first.locator(".head").wait_for(timeout=90000)
-            await visitor.locator("#ha-launch-screen").wait_for(state="detached")
-            expect(
-                await cards.first.locator("button, ha-button, input, select").count() == 0,
-                "the card has something to change",
-            )
-            # The card picker knows the card, and its editor has a text for every field
-            offered = await visitor.evaluate(
-                f"""() => {{
-                  const form = customElements.get('{CARD}').getConfigForm();
-                  const names = (schema) => schema.flatMap((f) => f.schema ? names(f.schema) : [f.name]);
-                  return {{
-                    picker: (window.customCards || []).filter((c) => c.type === '{CARD}').length,
-                    fields: names(form.schema),
-                    labels: names(form.schema).map((name) => form.computeLabel({{ name }})),
-                  }};
-                }}"""
-            )
-            expect(offered["picker"] == 1, "the card is not in the card picker once")
-            expect(
-                not set(offered["fields"]) & set(offered["labels"]),
-                f"an editor field without its text: {offered['labels']}",
-            )
-            # The editor shows what the card does (the defaults, where the configuration
-            # says nothing) and writes only what differs from them
-            edited = await visitor.evaluate(
-                f"""() => {{
-                  const editor = customElements.get('{CARD}').getConfigElement();
-                  editor.hass = document.querySelector('home-assistant').hass;
-                  editor.setConfig({{ type: 'custom:{CARD}' }});
-                  const form = editor.querySelector('ha-form');
-                  const shown = {{ ...form.data }};
-                  let config = null;
-                  editor.addEventListener('config-changed', (e) => {{ config = e.detail.config; }});
-                  form.dispatchEvent(new CustomEvent('value-changed', {{
-                    detail: {{ value: {{ ...shown, show_summary: false }} }},
-                  }}));
-                  return {{ shown, config }};
-                }}"""
-            )
-            expect(
-                edited["shown"]["show_summary"] is True
-                and edited["shown"]["show_problem"] is False,
-                f"the editor does not show the defaults: {edited['shown']}",
-            )
-            expect(
-                edited["config"] == {"type": f"custom:{CARD}", "show_summary": False},
-                f"the editor wrote {edited['config']}",
-            )
-            # What does not fit is left out: one row, three rows, six rows; no rows; half as wide
-            await visitor.goto(f"{instance.base}/{DASHBOARD}/sizes")
-            cards = visitor.locator(CARD)
-            await cards.nth(2).locator(".head").wait_for()
-            expect(
-                await cards.nth(0).locator(".small").count() == 1, "one row is not the small card"
-            )
-            for index in range(3):
-                fits = (
-                    await cards.nth(index)
-                    .locator("ha-card")
-                    .evaluate(
-                        "el => el.querySelector('.content').getBoundingClientRect().bottom"
-                        " <= el.getBoundingClientRect().bottom + 1"
-                    )
-                )
-                expect(fits, "a card that cuts off what it shows")
-            spare = await cards.nth(3).evaluate(
-                "el => { const card = el.shadowRoot.querySelector('ha-card');"
-                " const style = getComputedStyle(card);"
-                " return card.clientHeight - parseFloat(style.paddingTop)"
-                " - parseFloat(style.paddingBottom)"
-                " - card.querySelector('.content').scrollHeight; }"
-            )
-            expect(abs(spare) <= 2, f"a card without rows is {spare} px off its content")
-            expect(
-                await _fits(cards.nth(4).locator(".small .sub")), "a second line that is cut off"
-            )
-            # A state that cannot be waited for (a time that ran out, a problem) is given
-            # to a card made in the page: copy the user's hass, change the state, set it:
-            #   const real = document.querySelector('home-assistant').hass;
-            #   const card = document.createElement(CARD); card.setConfig({size: 'small'});
-            #   document.body.appendChild(card); card.hass = {...real, states: {...}};
-            if shots is not None:
-                await visitor.locator("hui-grid-section").first.screenshot(
-                    path=str(shots / "card.png")
-                )
-        finally:
-            await visitor.context.close()
-
-    await checks.run(
-        "the card shows every user the basics, in the size its space allows, nothing to change",
-        card_for_every_user,
-    )
-    await page.context.close()
+    await visitor.context.close()
     return checks
 
 
@@ -746,10 +686,12 @@ async def main() -> int:
         args.screenshots.mkdir(parents=True, exist_ok=True)
 
     directory = Path(tempfile.mkdtemp(prefix=f"{DOMAIN}-panel-"))
-    instance = Instance(directory)
+    stand_in = StandIn()
+    instance = Instance(directory, stand_in)
     checks = Checks()
     async with aiohttp.ClientSession() as session:
         try:
+            await stand_in.start()
             api = await instance.start(session)
             print(f"Home Assistant on {instance.base}, files in {directory}")
             async with async_playwright() as playwright:
@@ -758,7 +700,7 @@ async def main() -> int:
                     headless=not args.headed,
                 )
                 try:
-                    checks = await check_page(browser, instance, api, args.screenshots, args.only)
+                    checks = await check_card(browser, instance, api, args.screenshots, args.only)
                 finally:
                     await browser.close()
         except Exception as err:
@@ -769,13 +711,17 @@ async def main() -> int:
                 print("".join(log.read_text(errors="replace").splitlines(keepends=True)[-60:]))
         finally:
             await instance.stop(session)
+            await stand_in.stop()
     errors = (
         [
             line
             for line in (directory / "config" / "home-assistant.log")
             .read_text(errors="replace")
             .splitlines()
-            if " ERROR " in line and DOMAIN in line
+            if " ERROR " in line
+            and DOMAIN in line
+            # The check brings this about itself: the stand-in answers with its notice
+            and "answered without figures" not in line
         ]
         if (directory / "config" / "home-assistant.log").exists()
         else []

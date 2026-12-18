@@ -39,6 +39,7 @@ def _volume(
     key: str,
     value: Callable[[DataPassData], float | None],
     attributes: Callable[[DataPassData], dict[str, Any]] | None = None,
+    precision: int | None = 2,
 ) -> DataPassSensorDescription:
     return DataPassSensorDescription(
         key=key,
@@ -46,7 +47,7 @@ def _volume(
         device_class=SensorDeviceClass.DATA_SIZE,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfInformation.GIGABYTES,
-        suggested_display_precision=2,
+        suggested_display_precision=precision,
         value=value,
         attributes=attributes,
     )
@@ -58,7 +59,8 @@ SENSORS: tuple[DataPassSensorDescription, ...] = (
         lambda data: data.remaining,
         lambda data: {"passes": [item.as_dict() for item in data.passes]},
     ),
-    _volume("total", lambda data: data.total),
+    # A tariff's volume is a round figure: shown as the page writes it
+    _volume("total", lambda data: data.total, precision=None),
     _volume("used_month", lambda data: data.used_month),
     DataPassSensorDescription(
         key="period_start",
