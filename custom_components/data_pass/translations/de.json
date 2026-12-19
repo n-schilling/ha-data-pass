@@ -1,0 +1,138 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Data Pass liest das Datenvolumen deines Mobilfunktarifs von pass.telekom.de. Die Seite zeigt nur Zahlen, wenn die Anfrage über das Mobilfunknetz der SIM-Karte läuft, etwa über einen Mobilfunk-Router oder eine Route für pass.telekom.de über ihn. Absenden prüft die Seite jetzt."
+      }
+    },
+    "error": {
+      "cannot_connect": "pass.telekom.de war nicht erreichbar.",
+      "no_data": "pass.telekom.de hat ohne Zahlen geantwortet: Die Anfrage läuft nicht über das Mobilfunknetz der SIM-Karte.",
+      "page_changed": "pass.telekom.de hat geantwortet, aber die Zahlen ließen sich nicht lesen. Die Seite hat sich vielleicht geändert.",
+      "unknown": "Unerwarteter Fehler."
+    },
+    "abort": {
+      "single_instance_allowed": "Data Pass ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Intervall",
+          "expected_speed": "Erwarteter Download-Speed"
+        },
+        "data_description": {
+          "scan_interval": "Minuten zwischen zwei Abrufen der Seite.",
+          "expected_speed": "Der Download-Speed des Tarifs in Mbit/s. Nennt die Seite einen niedrigeren, meldet der Sensor „Download-Speed unter Erwartung“ ein Problem. Leer lassen für keinen."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "mobile_network": {
+        "name": "Über Mobilfunk erreicht",
+        "state_attributes": {
+          "address": {
+            "name": "Adresse"
+          }
+        }
+      },
+      "speed_below_expected": {
+        "name": "Download-Speed unter Erwartung",
+        "state_attributes": {
+          "speed": {
+            "name": "Geschwindigkeit"
+          },
+          "expected": {
+            "name": "Erwartet"
+          }
+        }
+      },
+      "runs_short": {
+        "name": "Volumen reicht nicht",
+        "state_attributes": {
+          "shortfall": {
+            "name": "Fehlmenge"
+          },
+          "lasts_until": {
+            "name": "Reicht bis"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "remaining": {
+        "name": "Zur Verfügung",
+        "state_attributes": {
+          "passes": {
+            "name": "Pässe"
+          }
+        }
+      },
+      "total": {
+        "name": "Gesamt"
+      },
+      "used_month": {
+        "name": "Verbraucht"
+      },
+      "period_start": {
+        "name": "Periodenstart"
+      },
+      "period_end": {
+        "name": "Periodenende"
+      },
+      "download_speed": {
+        "name": "Download-Speed"
+      },
+      "billing_month": {
+        "name": "Abrechnungsmonat"
+      },
+      "daily_usage": {
+        "name": "Verbrauch pro Tag",
+        "state_attributes": {
+          "days": {
+            "name": "Gezählte Tage"
+          }
+        }
+      },
+      "runs_out": {
+        "name": "Reicht bis"
+      },
+      "period_usage": {
+        "name": "Erwartet bis Periodenende",
+        "state_attributes": {
+          "usage_by_day": {
+            "name": "Verbrauch je Tag"
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "pass.telekom.de war nicht erreichbar: {error}"
+    },
+    "no_data": {
+      "message": "pass.telekom.de hat ohne Zahlen geantwortet; die Anfrage läuft nicht über das Mobilfunknetz der SIM-Karte."
+    },
+    "page_changed": {
+      "message": "Die Zahlen von pass.telekom.de ließen sich nicht lesen: {error}"
+    }
+  },
+  "issues": {
+    "no_data": {
+      "title": "Data Pass bekommt keine Zahlen",
+      "description": "pass.telekom.de antwortet ohne Zahlen. Die Seite zeigt sie nur, wenn die Anfrage über das Mobilfunknetz der SIM-Karte läuft, und die Anfrage von Home Assistant an {address} nimmt gerade einen anderen Weg. Prüfe den Mobilfunk-Router und die Route, die pass.telekom.de über ihn schickt: Eine Route für den Namen muss IPv4 erfassen, eine Route für die Adresse muss {address} erfassen. Der Sensor „Über Mobilfunk erreicht“ zeigt die Adresse jedes Abrufs. Bis die Seite wieder Zahlen zeigt, sind die Zahlen von Data Pass nicht verfügbar; dann verschwindet dieser Hinweis von selbst."
+    },
+    "page_changed": {
+      "title": "Data Pass kann pass.telekom.de nicht lesen",
+      "description": "pass.telekom.de antwortet mit seiner Datenseite, aber die Zahlen stehen nicht mehr dort, wo Data Pass sie liest: Die Seite hat sich wahrscheinlich geändert. Bis ein Update von Data Pass die neue Seite liest, sind die Sensoren von Data Pass nicht verfügbar. Bitte melde es als Issue auf GitHub."
+    },
+    "address_changed": {
+      "title": "pass.telekom.de hat eine neue Adresse",
+      "description": "pass.telekom.de antwortet unter {new} ohne Zahlen; der letzte Abruf mit Zahlen erreichte die Seite unter {old}. Eine Route, die pass.telekom.de nach Adresse über den Mobilfunk-Router schickt, muss jetzt {new} erfassen oder besser den Namen pass.telekom.de. Bis die Seite wieder Zahlen zeigt, sind die Zahlen von Data Pass nicht verfügbar; dann verschwindet dieser Hinweis von selbst."
+    }
+  }
+}

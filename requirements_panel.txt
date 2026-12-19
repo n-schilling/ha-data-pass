@@ -1,0 +1,6 @@
+# Page checks (scripts/panel/check_panel.py): Home Assistant with its frontend,
+# the release the integration is tested against, and Playwright
+homeassistant==2026.12.0
+home-assistant-frontend==20261125.4
+playwright==1.66.0
+beautifulsoup4==4.15.0

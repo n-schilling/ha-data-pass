@@ -1,0 +1,176 @@
+"""Fetches the figures on a schedule and keeps the repairs in step with the page."""
+
+from __future__ import annotations
+
+import logging
+import socket
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
+
+from .api import (
+    DataPassClient,
+    DataPassConnectionError,
+    DataPassData,
+    DataPassError,
+    DataPassNoDataError,
+    DataPassPageChangedError,
+)
+from .const import (
+    CONF_ADDRESS,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    ISSUE_ADDRESS_CHANGED,
+    ISSUE_AFTER,
+    ISSUE_NO_DATA,
+    ISSUE_PAGE_CHANGED,
+    ISSUES,
+    scan_interval,
+    signal_reach,
+)
+from .forecast import Forecast, UsageHistory
+
+_LOGGER = logging.getLogger(__name__)
+
+# The problem of the last fetches and how often it came in a row, per entry. Kept
+# outside the coordinator: a setup that fails is retried with a new one
+DATA_PROBLEMS: HassKey[dict[str, tuple[str | None, int]]] = HassKey(f"{DOMAIN}_problems")
+
+# The kind of problem each error counts as; a page that cannot be reached counts as none
+_PROBLEMS: dict[type[DataPassError], str] = {
+    DataPassNoDataError: ISSUE_NO_DATA,
+    DataPassPageChangedError: ISSUE_PAGE_CHANGED,
+}
+
+
+def async_client(hass: HomeAssistant) -> DataPassClient:
+    """A client on Home Assistant's shared session for IPv4.
+
+    IPv4 only: a route that sends the page's name over the mobile line matches
+    IPv4 addresses, and a request over IPv6 would take the other line and get
+    no figures.
+    """
+    return DataPassClient(async_get_clientsession(hass, family=socket.AF_INET))
+
+
+type DataPassConfigEntry = ConfigEntry[DataPassCoordinator]
+
+
+class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
+    """One fetch of both pages per interval.
+
+    Every successful fetch hands the figures to the entities, also when they did
+    not change, so each entity writes its state again and its last_reported shows
+    how fresh the figures are.
+    """
+
+    config_entry: DataPassConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: DataPassConfigEntry, client: DataPassClient
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=scan_interval(
+                entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            ),
+            always_update=True,
+        )
+        self.client = client
+        # Whether the last fetch reached the page over the mobile network (None: no
+        # page answered) and the address of pass.telekom.de it reached
+        self.reached: bool | None = None
+        self.address: str | None = None
+        # The days noted for the forecast, and the forecast of the last fetch with figures
+        self.history = UsageHistory(hass, entry.entry_id)
+        self.forecast: Forecast | None = None
+
+    async def _async_update_data(self) -> DataPassData:
+        try:
+            data = await self.client.async_fetch()
+        except DataPassError as err:
+            # The data page, even one that cannot be read, comes only over the mobile network
+            self._reach(
+                None
+                if isinstance(err, DataPassConnectionError)
+                else not isinstance(err, DataPassNoDataError)
+            )
+            self._count_problem(err)
+            key = {
+                DataPassConnectionError: "cannot_connect",
+                DataPassNoDataError: "no_data",
+                DataPassPageChangedError: "page_changed",
+            }.get(type(err), "cannot_connect")
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key=key,
+                translation_placeholders={"error": str(err)},
+            ) from err
+        self._reach(True)
+        self.forecast = self.history.note(data, dt_util.utcnow())
+        if self.address and self.address != self.config_entry.data.get(CONF_ADDRESS):
+            self.hass.config_entries.async_update_entry(
+                self.config_entry, data={**self.config_entry.data, CONF_ADDRESS: self.address}
+            )
+        self.hass.data.setdefault(DATA_PROBLEMS, {}).pop(self.config_entry.entry_id, None)
+        for issue in ISSUES:
+            ir.async_delete_issue(self.hass, DOMAIN, issue)
+        return data
+
+    def _reach(self, reached: bool | None) -> None:
+        """Keep what this fetch reached and tell the entity that shows it.
+
+        Its own signal, not the coordinator's listeners: those run only after a
+        fetch with figures, and they would write the figures again as fresh.
+        """
+        self.reached = reached
+        self.address = self.client.address
+        async_dispatcher_send(self.hass, signal_reach(self.config_entry.entry_id))
+
+    def _count_problem(self, err: DataPassError) -> None:
+        """Raise a repair once the same problem of the page came back ISSUE_AFTER times in a row.
+
+        A page that cannot be reached at all is no repair: that is the line, and the
+        entities being unavailable already say so. A page without figures from
+        another address than the last fetch with figures reached gets its own
+        repair: a route by address then has to follow the new one.
+        """
+        problem = _PROBLEMS.get(type(err))
+        problems = self.hass.data.setdefault(DATA_PROBLEMS, {})
+        last, count = problems.get(self.config_entry.entry_id, (None, 0))
+        count = count + 1 if problem == last else 1
+        problems[self.config_entry.entry_id] = (problem, count)
+        if problem is None or count < ISSUE_AFTER:
+            return
+        issue, placeholders = problem, None
+        if problem == ISSUE_NO_DATA:
+            known = self.config_entry.data.get(CONF_ADDRESS)
+            if known and self.address and self.address != known:
+                issue, placeholders = ISSUE_ADDRESS_CHANGED, {"old": known, "new": self.address}
+            else:
+                placeholders = {"address": self.address or "pass.telekom.de"}
+        for other in (ISSUE_NO_DATA, ISSUE_ADDRESS_CHANGED):
+            if other != issue:
+                ir.async_delete_issue(self.hass, DOMAIN, other)
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR
+            if issue == ISSUE_PAGE_CHANGED
+            else ir.IssueSeverity.WARNING,
+            translation_key=issue,
+            translation_placeholders=placeholders,
+            learn_more_url="https://github.com/n-schilling/ha-data-pass#troubleshooting",
+        )

@@ -1,0 +1,256 @@
+# Data Pass
+
+[![Marketplace: custom](https://img.shields.io/badge/Marketplace-custom-41BDF5.svg)](#installation)
+[![Release](https://img.shields.io/github/v/release/n-schilling/ha-data-pass)](https://github.com/n-schilling/ha-data-pass/releases/latest)
+
+Data Pass reads the data volume of a mobile tariff from [pass.telekom.de](https://pass.telekom.de), the page that SIM cards in the Telekom network get their figures from: what is left, the volume of the tariff and its booked passes, what the calendar month used, when the period started and ends, the speed and the billing month. On top it estimates how long the volume lasts, and says when it will not last the period or the page names a lower speed than the tariff should have. Home Assistant gets all of it as sensors; your automations decide what follows.
+
+What it is for, for example:
+
+- a warning before the volume runs out, for a phone and a mobile router that share one tariff;
+- the figure another integration needs, such as the mobile backup line of a router that counts its own usage only;
+- a card on the family dashboard that says how much is left and when new data comes.
+
+## Screenshots
+
+The pictures show made-up data. The dashboard card for every user (more of it under [Card](#card)):
+
+<img src="docs/screenshots/card.png" alt="The card in one row, three rows, six rows, without rows and half as wide: 31.93 GB of 52 GB left, new data in 9 days, two booked passes" width="500">
+
+## Design
+
+### Overview
+
+```mermaid
+flowchart LR
+    page["pass.telekom.de<br/>over the SIM card's<br/>mobile network"] -- "IPv4, every hour" --> coordinator
+    subgraph integration["Data Pass"]
+        coordinator["Fetch and read<br/>/home and /datennutzung"]
+        repairs["Repairs<br/>no figures, new address,<br/>page changed"]
+        coordinator --> repairs
+    end
+    coordinator --> forecast["Forecast<br/>usage per day, lasts until,<br/>by period end"]
+    coordinator --> entities["Sensors<br/>remaining, total, used,<br/>period, speed, month,<br/>volume runs short, speed below expected,<br/>reached over mobile network"]
+    forecast --> entities
+    entities --> automations["Your automations"]
+    entities --> card["Dashboard card"]
+```
+
+### Where the figures come from
+
+pass.telekom.de shows figures only to a request that comes over the mobile network of the SIM card; over any other line it shows a notice instead. Home Assistant therefore has to reach the page over that SIM card: on a mobile router as its only line, or through a route in the router of the home that sends the name `pass.telekom.de` over the mobile line. Such routes match the IPv4 addresses the name resolves to, so Data Pass fetches over IPv4 only; a request over IPv6 would take the other line. A route for the page's address works too, as long as the page keeps that address. The page says it uses no data volume.
+
+Every fetch notes the IPv4 address pass.telekom.de resolves to and whether the page answered over the mobile network (the data page) or with its notice for other lines. *Reached over mobile network* shows both, also while the figures are unavailable, so an automation can react to a lost route. Data Pass keeps the address of the last fetch with figures; when the page later answers without figures from another address, the repair says that the address changed.
+
+The page has no interface for programs. Data Pass reads its HTML: the start page (`/home`) for the passes, the period, the speed and the billing month, the usage page (`/datennutzung`) for what the current calendar month used in all.
+
+### Fetching
+
+```mermaid
+stateDiagram-v2
+    [*] --> Figures: setup, test fetch
+    Figures --> Figures: every interval, states written again
+    Figures --> Unavailable: no figures, page changed, not reachable
+    Unavailable --> Figures: the next fetch reads figures
+    Unavailable --> Repair: no figures or page changed twice in a row
+    Repair --> Figures: the next fetch reads figures, the repair goes
+```
+
+One fetch reads both pages, every hour by default (option, 15 minutes to 24 hours). Every successful fetch writes the states again, also when nothing changed, so `last_reported` of each sensor says how fresh the figures are. A failed fetch makes every sensor unavailable. When the page answers without figures, or as its data page without the figures where they were, twice in a row, a repair says so; it goes by itself once the figures are back. Without figures it names the address the request reached, or that the address changed since the last fetch with figures. A page that cannot be reached at all is no repair: the sensors being unavailable say that already.
+
+### Passes
+
+The tariff's own volume is the first pass on the page; a booked pass (such as 2 GB for three days) comes as another one. *Remaining* and *Total* count every pass with a volume, because what is left of all of them decides when it gets slow. A pass without a volume (a day of unlimited data) is listed but not counted. The period is the tariff's. Each pass is in the attribute `passes` of *Remaining*.
+
+### Forecast
+
+*Usage per day* and *Lasts until* are an estimate, not a plain projection of the period so far. After every fetch Data Pass notes what the period has used up to then (*Total* − *Remaining*), the last value of each day, in Home Assistant's storage (35 days). The usage of a finished day is the difference to the day before within the same period; a gap of up to a week is spread over its days, and a drop (a pass that ended, a correction of the page) counts as nothing used.
+
+- **Outliers are capped:** a day further than three spreads from the median of the last 28 days (the spread is the median absolute deviation, at least a quarter of the median) counts as if it were at that limit. One day with a large download, or one away from home, moves the estimate a little rather than a lot.
+- **Recent days weigh more:** a day a week old counts half as much as yesterday, so a change of habit shows within days.
+- **Few days lean on the period:** with fewer than seven days of their own the estimate is mixed with the average of the period so far, one seventh more of its own for each day. Right after installing there is a value at once, and it does not jump.
+
+*Lasts until* is the last day *Remaining* lasts all day at that rate, a date in Home Assistant's time zone: running out at 17:47 on the 20th, it lasts until the 19th. As coarse as the estimate, it stays put while the figures move by the hour. It is unknown when nothing is used or nothing is left. *Expected by period end* is what the period has used so far plus that rate for the days up to its end: set beside *Total*, it shows whether a smaller tariff would do. It is what the period would need, so it can be more than the volume. *Volume runs short* draws the conclusion for automations: on when the volume runs out before the period ends at that rate (or is used up already), with the attribute `shortfall`, the GB the period would need beyond the volume. The page counts with a delay of its own, which the days even out. Today is not counted until it is over.
+
+### Card
+
+The integration brings a dashboard card, "Mobile data" in the card picker (`custom:data-pass-card`). It is for every user: it reads entities only, changes nothing and shows nothing that only administrators should see. It says what is left of how much and when new data comes; when less than a tenth is left it says "Almost used up", when nothing is left that mobile internet is slow until the new period, and while the figures are unavailable that there is no current figure.
+
+<img src="docs/screenshots/card-low.png" alt="The card in every size with 2.11 GB of 52 GB left, marked Almost used up" width="500">
+
+The card is as high as what it shows. Given fewer rows in a sections view, it shows what fits, in this order: what is left (small: one line with the days left), the bar, when new data comes and the forecast (medium), the chart, the booked passes, the calendar month and the speed (large). `size` sets a size instead: `small`, `medium` or `large`.
+
+Every part can be switched on or off, in the card's editor or in YAML:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `title` | "Mobile data" | the heading |
+| `size` | `auto` | `auto`, `small`, `medium` or `large` |
+| `show_bar` | on | a bar of what is left |
+| `show_period` | on | when new data comes |
+| `show_forecast` | on | the usage of a usual day and whether it lasts: until when, marked, if it runs out before the period ends; otherwise about how much of the volume the period will have used by its end |
+| `show_chart` | on | the period as a chart: the volume as a red line, what was used so far as a solid line and what the forecast expects up to the period's end as a dashed one, marked where it reaches the volume |
+| `show_passes` | on | each booked pass beside the tariff's volume |
+| `show_month` | off | what the calendar month used (not the period: needs explaining) |
+| `show_speed` | off | the speed the page names |
+
+## Examples
+
+A warning when less than a tenth is left:
+
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.data_pass_remaining
+    value_template: "{{ state.state | float / states('sensor.data_pass_total') | float * 100 }}"
+    below: 10
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Mobile data
+      message: "Only {{ states('sensor.data_pass_remaining') }} GB left."
+```
+
+A reminder the day before new data comes:
+
+```yaml
+triggers:
+  - trigger: time
+    at:
+      entity_id: sensor.data_pass_period_end
+      offset: "-24:00:00"
+actions:
+  - action: persistent_notification.create
+    data:
+      message: "New mobile data tomorrow."
+```
+
+A notice when the volume will not last the period:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.data_pass_volume_runs_short
+    to: "on"
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Mobile data
+      message: >-
+        At the current usage the volume lasts until
+        {{ (state_attr(trigger.entity_id, 'lasts_until') | as_datetime).strftime('%d.%m.') }}.
+```
+
+A notice when the page names a lower speed than the tariff should have (option *Expected download speed*):
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.data_pass_download_speed_below_expected
+    to: "on"
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Mobile data
+      message: >-
+        The page names {{ state_attr(trigger.entity_id, 'speed') }} Mbit/s,
+        expected are {{ state_attr(trigger.entity_id, 'expected') }} Mbit/s.
+```
+
+## Known limitations
+
+- Only SIM cards whose figures pass.telekom.de shows, and only while Home Assistant's request goes over that SIM card's mobile network.
+- The page counts with a delay of its own (it names the time of its last update), so the figures can be some hours behind.
+- *Used this month* is the calendar month, as the usage page counts it; the tariff's period may start on another day. What the period used is *Total* − *Remaining*.
+- The figures are read from the page's HTML; when the page changes, Data Pass needs an update (the repair says so).
+
+## Troubleshooting
+
+- **Repair "Data Pass gets no figures"**: the request does not go over the SIM card. Check the mobile router and the route for `pass.telekom.de`; a route for the name must cover IPv4, a route for the address must cover the address the repair names. Open https://pass.telekom.de from a device on that line to see whether the page shows figures there.
+- **Repair "pass.telekom.de has a new address"**: the page answers without figures from another address than before. A route by address has to follow the new one; a route for the name does not.
+- **Some routers stop applying a route for a name after the main line reconnects** (seen on a UniFi gateway): *Reached over mobile network* turns off although the route is set. Switching the route off and on again, or a route for the address instead, helps.
+- **Repair "Data Pass cannot read pass.telekom.de"**: the page changed. Please open an issue.
+- **Sensors unavailable without a repair**: the page could not be reached; the next fetch tries again. The debug log (`custom_components.data_pass`) names the error.
+
+## Interface
+
+Automations, dashboards and scripts build on what this section lists. It changes only with a new major version: a minor version may add entities and attributes, but renames, removals and changed meanings wait for the next major version and are listed in the changelog. `tests/test_contract.py` pins all of it.
+
+### Entities
+
+On one service device "Data Pass". The entity IDs are those of an English installation; Home Assistant names them in its language when the entry is added.
+
+| Entity | Translation key | Meaning |
+|---|---|---|
+| `sensor.data_pass_remaining` | `remaining` | what is left of all passes with a volume, GB (`data_size`); attribute `passes` |
+| `sensor.data_pass_total` | `total` | the volume of all passes with a volume, GB |
+| `sensor.data_pass_used_this_month` | `used_month` | what the calendar month used in all, GB |
+| `sensor.data_pass_period_start` | `period_start` | start of the tariff's period (`timestamp`) |
+| `sensor.data_pass_period_end` | `period_end` | end of the tariff's period (`timestamp`) |
+| `sensor.data_pass_download_speed` | `download_speed` | the speed as the page writes it |
+| `sensor.data_pass_billing_month` | `billing_month` | the billing month as the page writes it |
+| `sensor.data_pass_usage_per_day` | `daily_usage` | the usage of a usual day, GB/d, outliers capped (see Forecast); attribute `days`: the days of its own it counts; unknown before the period has run a day |
+| `sensor.data_pass_expected_by_period_end` | `period_usage` | what the period will have used by its end at that rate, GB; can be more than *Total*; attribute `usage_by_day`: what the period had used at the end of each day noted (`date`, `used`), for the card's chart and not recorded |
+| `sensor.data_pass_lasts_until` | `runs_out` | the last day *Remaining* lasts all day at that rate (`date`); unknown when nothing is used or nothing is left |
+| `binary_sensor.data_pass_volume_runs_short` | `runs_short` | on when the volume runs out before the period ends at the forecast's rate, or is used up (`problem`); attributes `shortfall` (GB beyond the volume) and `lasts_until` (date); unknown without a forecast |
+| `binary_sensor.data_pass_download_speed_below_expected` | `speed_below_expected` | on when the speed the page names is below the option *Expected download speed* (`problem`); attributes `speed` and `expected` in Mbit/s; unknown without the option or a speed on the page |
+| `binary_sensor.data_pass_reached_over_mobile_network` | `mobile_network` | on when the last fetch reached the page over the mobile network, off when it got the notice for other lines, unavailable while no page answers (`connectivity`, diagnostic); attribute `address`: the IPv4 address pass.telekom.de resolved to for that fetch (several separated by commas) |
+
+`passes` is a list with one entry per pass: `name`, `status` (as the page writes it), `remaining` and `total` (GB, `null` without a volume), `unlimited`, `start` and `end` (ISO time or `null`).
+
+## Installation
+
+There are two ways to install Data Pass, and each one is complete in itself. Both need Home Assistant 2026.12 or later, and a line over the SIM card's mobile network (see [Where the figures come from](#where-the-figures-come-from)).
+
+### Installation by link
+
+1. Open **Settings → Marketplace → Add from link** (top right), enter `https://github.com/n-schilling/ha-data-pass` as GitHub link and add it. This asks you to connect GitHub once.
+2. Install **Data Pass** and restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Data Pass**, then **Submit**: Data Pass fetches the page once and is set up when it shows figures.
+
+### Fully manual installation
+
+Without the Marketplace, by copying the files yourself. Home Assistant then does not tell you about new versions: to update, repeat steps 1 to 4 with the newer release.
+
+1. Open the [latest release](https://github.com/n-schilling/ha-data-pass/releases/latest) and download **Source code (zip)**.
+2. Unpack it. Inside is the folder `custom_components/data_pass`.
+3. Copy the folder `data_pass` into the `custom_components` folder of your configuration directory, the one that holds `configuration.yaml`, so that it ends up as `custom_components/data_pass`. Create `custom_components` if it does not exist yet.
+4. Restart Home Assistant.
+5. **Settings → Devices & services → Add integration → Data Pass**, then **Submit**: Data Pass fetches the page once and is set up when it shows figures.
+
+### Installation parameters
+
+Setting up asks for nothing: there are no credentials, the page shows the SIM card the request goes over. One entry only. The option **Interval** (**Settings → Devices & services → Data Pass → Configure**) sets the minutes between two fetches, 15 to 1440, by default 60. The option **Expected download speed** (Mbit/s, empty by default) is the speed the tariff should have; when the page names a lower one (it writes "bis zu 100 Mbit/s", or a throttled speed in kbit/s), *Download speed below expected* reports a problem.
+
+### Removal
+
+**Settings → Devices & services → Data Pass → ⋮ → Delete** removes the sensors, the usage noted for the forecast, the card's dashboard resource and the repairs. Then remove the integration in the Marketplace and restart. After a fully manual installation, delete the folder `custom_components/data_pass` instead and restart. Cards on dashboards stay until you remove them.
+
+## Development
+
+```bash
+uv venv --python 3.14 && uv pip install -r requirements_test.txt
+scripts/check.sh
+```
+
+`scripts/check.sh` runs what CI runs: ruff, the changelog and translation checks, mypy, the tests with their coverage threshold, the page check and hassfest in Docker. The Marketplace's validation (HACS action) runs in CI only. The page check is not part of CI: run `scripts/check.sh` before a release that changes the card.
+
+The page check starts a stand-in of pass.telekom.de with made-up figures and a throwaway Home Assistant, both reachable from this machine only (every request for the page goes to the stand-in), drives a dashboard with the card in a headless browser as a user without administrator rights, changes the stand-in (almost used up, no figures) and stops Home Assistant again. It needs its own environment:
+
+```bash
+uv venv --python 3.14 .venv-panel && uv pip install --python .venv-panel/bin/python -r requirements_panel.txt
+```
+
+It uses an installed Google Chrome, otherwise Playwright's Chromium (`.venv-panel/bin/python -m playwright install chromium`). `--only <text>` runs just the checks whose name contains that text. The pictures in this README come from the same run:
+
+```bash
+.venv-panel/bin/python -I scripts/panel/check_panel.py --screenshots docs/screenshots
+```
+
+`scripts/deploy.sh <ssh-host>` copies the working tree to a Home Assistant OS host and restarts Home Assistant, for a test installation.
+
+Releases: work on `dev`, raise `version` in `manifest.json` and add its section to the changelog. CI runs on `dev`; once it is green, push that commit to `main`. CI does not run again there: the release workflow checks that CI passed for the commit, then tags the version and publishes a GitHub release with that section.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).

@@ -1,0 +1,138 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Data Pass reads the data volume of your mobile tariff from pass.telekom.de. The page shows figures only when the request goes over the mobile network of the SIM card, for example through a mobile router or a route for pass.telekom.de over it. Submit to test the page now."
+      }
+    },
+    "error": {
+      "cannot_connect": "pass.telekom.de could not be reached.",
+      "no_data": "pass.telekom.de answered without figures: the request does not go over the mobile network of the SIM card.",
+      "page_changed": "pass.telekom.de answered, but its figures could not be read. The page may have changed.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "single_instance_allowed": "Data Pass is set up already."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Interval",
+          "expected_speed": "Expected download speed"
+        },
+        "data_description": {
+          "scan_interval": "Minutes between two fetches of the page.",
+          "expected_speed": "The download speed of the tariff, in Mbit/s. When the page names a lower one, the sensor \"Download speed below expected\" reports a problem. Leave it empty for none."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "mobile_network": {
+        "name": "Reached over mobile network",
+        "state_attributes": {
+          "address": {
+            "name": "Address"
+          }
+        }
+      },
+      "speed_below_expected": {
+        "name": "Download speed below expected",
+        "state_attributes": {
+          "speed": {
+            "name": "Speed"
+          },
+          "expected": {
+            "name": "Expected"
+          }
+        }
+      },
+      "runs_short": {
+        "name": "Volume runs short",
+        "state_attributes": {
+          "shortfall": {
+            "name": "Shortfall"
+          },
+          "lasts_until": {
+            "name": "Lasts until"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "remaining": {
+        "name": "Remaining",
+        "state_attributes": {
+          "passes": {
+            "name": "Passes"
+          }
+        }
+      },
+      "total": {
+        "name": "Total"
+      },
+      "used_month": {
+        "name": "Used this month"
+      },
+      "period_start": {
+        "name": "Period start"
+      },
+      "period_end": {
+        "name": "Period end"
+      },
+      "download_speed": {
+        "name": "Download speed"
+      },
+      "billing_month": {
+        "name": "Billing month"
+      },
+      "daily_usage": {
+        "name": "Usage per day",
+        "state_attributes": {
+          "days": {
+            "name": "Days counted"
+          }
+        }
+      },
+      "runs_out": {
+        "name": "Lasts until"
+      },
+      "period_usage": {
+        "name": "Expected by period end",
+        "state_attributes": {
+          "usage_by_day": {
+            "name": "Usage by day"
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "pass.telekom.de could not be reached: {error}"
+    },
+    "no_data": {
+      "message": "pass.telekom.de answered without figures; the request does not go over the mobile network of the SIM card."
+    },
+    "page_changed": {
+      "message": "The figures of pass.telekom.de could not be read: {error}"
+    }
+  },
+  "issues": {
+    "no_data": {
+      "title": "Data Pass gets no figures",
+      "description": "pass.telekom.de answers without figures. It shows them only when the request goes over the mobile network of the SIM card, and the request from Home Assistant to {address} now takes another line. Check the mobile router and the route that sends pass.telekom.de over it: a route for the name must cover IPv4, a route for the address must cover {address}. The sensor \"Reached over mobile network\" shows the address of every fetch. The figures of Data Pass are unavailable until the page shows figures again; then this notice goes away by itself."
+    },
+    "page_changed": {
+      "title": "Data Pass cannot read pass.telekom.de",
+      "description": "pass.telekom.de answers as its data page, but the figures are not where Data Pass reads them: the page has probably changed. The sensors of Data Pass are unavailable until an update of Data Pass reads the new page. Please report it as an issue on GitHub."
+    },
+    "address_changed": {
+      "title": "pass.telekom.de has a new address",
+      "description": "pass.telekom.de answers without figures from {new}; the last fetch with figures reached it at {old}. A route that sends pass.telekom.de over the mobile router by its address must now cover {new}, or better match the name pass.telekom.de. The figures of Data Pass are unavailable until the page shows figures again; then this notice goes away by itself."
+    }
+  }
+}
