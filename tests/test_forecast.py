@@ -16,7 +16,15 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.data_pass.api import DataPassData, Pass
-from custom_components.data_pass.forecast import Forecast, daily_usage, estimate, robust_rate
+from custom_components.data_pass.forecast import (
+    HYSTERESIS,
+    Forecast,
+    UsageHistory,
+    daily_usage,
+    estimate,
+    forecast_slot,
+    robust_rate,
+)
 
 from .conftest import DOMAIN, serve
 
@@ -244,3 +252,96 @@ async def test_lasts_until_whole_days(hass: HomeAssistant) -> None:
         (midnight - timedelta(seconds=1), date(2027, 1, 18)),
     ):
         assert Forecast(rate=1, runs_out=runs_out, days=7).lasts_until == day
+
+
+def test_forecast_slot() -> None:
+    """An hour, a half day or a day of Home Assistant's time zone."""
+    morning = dt_util.start_of_local_day(datetime(2026, 12, 20)) + timedelta(hours=9, minutes=21)
+    evening = morning + timedelta(hours=10)
+    assert forecast_slot("hourly", morning) == "2026-12-20 09"
+    assert forecast_slot("hourly", evening) == "2026-12-20 19"
+    assert forecast_slot("half_daily", morning) == "2026-12-20 am"
+    assert forecast_slot("half_daily", evening) == "2026-12-20 pm"
+    assert forecast_slot("daily", morning) == forecast_slot("daily", evening) == "2026-12-20"
+
+
+async def test_kept_within_slot_and_hysteresis(hass: HomeAssistant) -> None:
+    """Within a slot the forecast stays; a new one moves the day only when far enough off."""
+    history = UsageHistory(hass, "hysteresis")
+    first = history.note(figures(50), NOW, "hourly")
+    assert first is not None
+    assert first.runs_out is not None
+    # The same hour: the forecast stays, though a little was used
+    assert history.note(figures(49.9), NOW + timedelta(minutes=15), "hourly") == first
+    # The next hour: worked out anew, but the moment moved by less than HYSTERESIS
+    later = NOW + timedelta(hours=1)
+    second = history.note(figures(49.9), later, "hourly")
+    assert second is not None
+    fresh = estimate(history.days, figures(49.9), later)
+    assert fresh is not None
+    assert fresh.runs_out is not None
+    assert fresh.runs_out != first.runs_out
+    assert abs(fresh.runs_out - first.runs_out) <= HYSTERESIS
+    assert second.runs_out == first.runs_out
+    assert second.rate == fresh.rate
+    # Far off: the moment follows
+    third = history.note(figures(40), later + timedelta(hours=1), "hourly")
+    assert third is not None
+    assert third.runs_out is not None
+    assert first.runs_out - third.runs_out > HYSTERESIS
+    # Once a day: the rest of the day keeps it
+    history = UsageHistory(hass, "daily")
+    daily = history.note(figures(50), NOW, "daily")
+    assert history.note(figures(45), NOW + timedelta(hours=5), "daily") == daily
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # A pass booked: more volume left
+        (figures(10), figures(30)),
+        # Used up
+        (figures(1), figures(0)),
+        # A new period
+        (figures(10), replace(figures(10), passes=[replace(figures(10).passes[0], end=None)])),
+        # No volume left named before, one now
+        (
+            replace(figures(10), passes=[replace(figures(10).passes[0], remaining=None)]),
+            figures(10),
+        ),
+    ],
+)
+async def test_worked_out_at_once(
+    hass: HomeAssistant, before: DataPassData, after: DataPassData
+) -> None:
+    """Figures that do not go on from the last ones count at once, without hysteresis."""
+    history = UsageHistory(hass, "at_once")
+    history.note(before, NOW, "daily")
+    later = NOW + timedelta(minutes=30)
+    assert history.note(after, later, "daily") == estimate(history.days, after, later)
+
+
+async def test_no_forecast_kept(hass: HomeAssistant) -> None:
+    """No forecast yet: none until the next slot."""
+    history = UsageHistory(hass, "none")
+    young = figures(70, start=NOW - timedelta(hours=1))
+    assert history.note(young, NOW, "daily") is None
+    assert history.shown is None
+    assert history.note(young, NOW + timedelta(minutes=1), "daily") is None
+
+
+async def test_kept_over_a_restart(
+    hass: HomeAssistant, hass_storage: dict[str, Any], freezer: FrozenDateTimeFactory
+) -> None:
+    """The forecast shown and its slot are stored with the days and loaded again."""
+    history = UsageHistory(hass, "restart")
+    shown = history.note(figures(50), NOW, "daily")
+    freezer.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    stored = hass_storage[f"{DOMAIN}.restart.usage"]["data"]
+    assert stored["forecast"]["slot"] == forecast_slot("daily", NOW)
+    again = UsageHistory(hass, "restart")
+    await again.async_load()
+    assert again.shown == shown
+    assert again.note(figures(45), NOW + timedelta(hours=2), "daily") == shown

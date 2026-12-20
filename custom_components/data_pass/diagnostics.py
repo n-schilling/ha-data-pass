@@ -35,6 +35,9 @@ async def async_get_config_entry_diagnostics(
             }
         ),
         "forecast": asdict(coordinator.forecast) if coordinator.forecast else None,
+        "forecast_worked_out": coordinator.history.kept["slot"]
+        if coordinator.history.kept
+        else None,
         "days_noted": len(coordinator.history.days),
         "data": {
             "passes": [item.as_dict() for item in data.passes],

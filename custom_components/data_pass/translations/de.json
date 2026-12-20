@@ -59,10 +59,12 @@
       "init": {
         "data": {
           "scan_interval": "Intervall",
+          "forecast_interval": "Prognose berechnen",
           "expected_speed": "Erwarteter Download-Speed"
         },
         "data_description": {
           "scan_interval": "Minuten zwischen zwei Abrufen der Seite.",
+          "forecast_interval": "Wie oft „Reicht bis“ und der Verbrauch pro Tag neu berechnet werden. Dazwischen bleiben sie stehen, und „Reicht bis“ springt nur, wenn die neue Schätzung mehr als einen halben Tag abweicht. Eine neue Periode oder zugebuchtes Volumen zählt sofort.",
           "expected_speed": "Der Download-Speed des Tarifs in Mbit/s. Nennt die Seite einen niedrigeren, meldet der Sensor „Download-Speed unter Erwartung“ ein Problem. Leer lassen für keinen."
         }
       }
@@ -189,6 +191,15 @@
     "login_expiring": {
       "title": "Der SMS-Login von Data Pass läuft bald ab",
       "description": "Der SMS-Login von Data Pass gilt bis {date}. Erneuere ihn vorher: Schick eine SMS mit dem Text „login“ an 7277, öffne dann Einstellungen > Geräte & Dienste > Data Pass > Neu konfigurieren, wähle „Per SMS-Login“ und füge den Link der Antwort ein. Mit dem neuen Login verschwindet dieser Hinweis."
+    }
+  },
+  "selector": {
+    "forecast_interval": {
+      "options": {
+        "hourly": "Stündlich",
+        "half_daily": "Halbtäglich",
+        "daily": "Täglich"
+      }
     }
   }
 }

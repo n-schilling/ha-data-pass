@@ -6,11 +6,17 @@ to the day before, within one period. Days far off the usual (one large download
 a day away from home) are capped around the median, so one of them moves the
 estimate only a little; recent days weigh more than older ones. While there are
 only few days, the estimate leans on the average of the period so far.
+
+The forecast is worked out anew once per hour, half day or day (an option), and
+when the period changes or volume is added. The moment the volume runs out moves
+only when the new estimate is more than HYSTERESIS off the one shown: between the
+page's late, lumpy updates the time goes on while the volume left stays, and
+without that the day would jump back and forth at a day's boundary.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 from statistics import median
@@ -21,7 +27,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api import DataPassData
-from .const import DOMAIN
+from .const import DOMAIN, FORECAST_DAILY, FORECAST_HALF_DAILY
 
 STORAGE_VERSION = 1
 # Days noted at most, and how far back a day still counts
@@ -37,6 +43,8 @@ CAP_SPREADS = 3
 MAX_GAP_DAYS = 7
 # The median absolute deviation as a standard deviation of normal days
 MAD_SCALE = 1.4826
+# The moment the volume runs out moves only when a new estimate is further off
+HYSTERESIS = timedelta(hours=12)
 
 
 @dataclass(frozen=True)
@@ -127,6 +135,35 @@ def estimate(days: dict[str, dict[str, Any]], data: DataPassData, now: datetime)
     return Forecast(rate=round(rate, 3), runs_out=runs_out, days=count, period_usage=period_usage)
 
 
+def forecast_slot(interval: str, now: datetime) -> str:
+    """The hour, half day or day of Home Assistant's time zone a forecast belongs to."""
+    local = dt_util.as_local(now)
+    if interval == FORECAST_DAILY:
+        return local.date().isoformat()
+    if interval == FORECAST_HALF_DAILY:
+        return f"{local.date().isoformat()} {'pm' if local.hour >= 12 else 'am'}"
+    return local.strftime("%Y-%m-%d %H")
+
+
+def _dump(forecast: Forecast) -> dict[str, Any]:
+    return {
+        "rate": forecast.rate,
+        "runs_out": forecast.runs_out.isoformat() if forecast.runs_out else None,
+        "days": forecast.days,
+        "period_usage": forecast.period_usage,
+    }
+
+
+def _load(stored: dict[str, Any]) -> Forecast:
+    runs_out = stored.get("runs_out")
+    return Forecast(
+        rate=float(stored["rate"]),
+        runs_out=datetime.fromisoformat(runs_out) if runs_out else None,
+        days=int(stored["days"]),
+        period_usage=stored.get("period_usage"),
+    )
+
+
 class UsageHistory:
     """The values noted per day, kept in Home Assistant's storage."""
 
@@ -135,11 +172,33 @@ class UsageHistory:
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.usage"
         )
         self.days: dict[str, dict[str, Any]] = {}
+        # The forecast shown, which slot it was worked out in, and the period and
+        # volume left it was worked out from
+        self.kept: dict[str, Any] | None = None
 
     async def async_load(self) -> None:
-        """The days noted before."""
+        """The days noted before, and the forecast shown before."""
         stored = await self._store.async_load()
         self.days = dict(stored.get("days", {})) if stored else {}
+        self.kept = stored.get("forecast") if stored else None
+
+    @property
+    def shown(self) -> Forecast | None:
+        """The forecast shown, as last worked out."""
+        if self.kept is None or self.kept.get("forecast") is None:
+            return None
+        return _load(self.kept["forecast"])
+
+    def _continues(self, data: DataPassData) -> bool:
+        """Whether the figures go on from those the forecast shown was worked out from:
+        the same period, no volume added, not newly used up."""
+        if self.kept is None:
+            return False
+        end = data.period_end.isoformat() if data.period_end else None
+        before = self.kept.get("remaining")
+        if self.kept.get("end") != end or data.remaining is None or before is None:
+            return False
+        return before >= data.remaining and not data.remaining <= 0 < before
 
     def period(self, data: DataPassData) -> list[dict[str, Any]]:
         """What the current period had used at the end of each day noted, oldest first."""
@@ -150,8 +209,13 @@ class UsageHistory:
             if end and value.get("end") == end
         ]
 
-    def note(self, data: DataPassData, now: datetime) -> Forecast | None:
-        """Note what the period used today and estimate from all days."""
+    def note(self, data: DataPassData, now: datetime, interval: str) -> Forecast | None:
+        """Note what the period used today and give the forecast to show.
+
+        Worked out anew in a new slot or when the figures do not go on (see
+        _continues), else the one shown before; a new
+        moment of running out within HYSTERESIS of the one shown keeps that one.
+        """
         if data.total is not None and data.remaining is not None:
             today = dt_util.as_local(now).date()
             end = data.period_end.isoformat() if data.period_end else None
@@ -161,8 +225,33 @@ class UsageHistory:
             }
             oldest = (today - timedelta(days=KEEP_DAYS)).isoformat()
             self.days = {key: value for key, value in self.days.items() if key >= oldest}
-            self._store.async_delay_save(lambda: {"days": self.days}, 10)
-        return estimate(self.days, data, now)
+            self._save()
+        slot = forecast_slot(interval, now)
+        shown = self.shown
+        continues = self._continues(data)
+        if continues and self.kept is not None and self.kept["slot"] == slot:
+            return shown
+        forecast = estimate(self.days, data, now)
+        if (
+            continues
+            and forecast is not None
+            and forecast.runs_out is not None
+            and shown is not None
+            and shown.runs_out is not None
+            and abs(forecast.runs_out - shown.runs_out) <= HYSTERESIS
+        ):
+            forecast = replace(forecast, runs_out=shown.runs_out)
+        self.kept = {
+            "slot": slot,
+            "end": data.period_end.isoformat() if data.period_end else None,
+            "remaining": data.remaining,
+            "forecast": _dump(forecast) if forecast else None,
+        }
+        self._save()
+        return forecast
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: {"days": self.days, "forecast": self.kept}, 10)
 
     async def async_remove(self) -> None:
         """Forget the days, with the entry."""

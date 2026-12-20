@@ -12,7 +12,11 @@ from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.data_pass.const import CONF_EXPECTED_SPEED, CONF_SCAN_INTERVAL
+from custom_components.data_pass.const import (
+    CONF_EXPECTED_SPEED,
+    CONF_FORECAST_INTERVAL,
+    CONF_SCAN_INTERVAL,
+)
 
 from .conftest import DOMAIN, HOME, page, serve
 
@@ -84,15 +88,16 @@ async def test_options(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     assert result["type"] is FlowResultType.FORM
     schema = result["data_schema"]
     assert schema is not None
-    interval, speed = schema.schema
+    interval, forecast, speed = schema.schema
     assert interval.description == {"suggested_value": 60}
+    assert forecast.description == {"suggested_value": "hourly"}
     assert speed.description == {"suggested_value": None}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_SCAN_INTERVAL: 120.0}
+        result["flow_id"], {CONF_SCAN_INTERVAL: 120.0, CONF_FORECAST_INTERVAL: "daily"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert entry.options == {CONF_SCAN_INTERVAL: 120}
+    assert entry.options == {CONF_SCAN_INTERVAL: 120, CONF_FORECAST_INTERVAL: "daily"}
     assert entry.runtime_data.update_interval.total_seconds() == 7200
 
 
@@ -106,7 +111,11 @@ async def test_expected_speed(hass: HomeAssistant, entry: MockConfigEntry) -> No
             result["flow_id"], {CONF_SCAN_INTERVAL: 60, CONF_EXPECTED_SPEED: expected}
         )
         await hass.async_block_till_done()
-        assert entry.options == {CONF_SCAN_INTERVAL: 60, CONF_EXPECTED_SPEED: expected}
+        assert entry.options == {
+            CONF_SCAN_INTERVAL: 60,
+            CONF_FORECAST_INTERVAL: "hourly",
+            CONF_EXPECTED_SPEED: expected,
+        }
         current = hass.states.get(slow)
         assert current is not None
         assert current.state == state
@@ -115,10 +124,10 @@ async def test_expected_speed(hass: HomeAssistant, entry: MockConfigEntry) -> No
     result = await hass.config_entries.options.async_init(entry.entry_id)
     schema = result["data_schema"]
     assert schema is not None
-    assert list(schema.schema)[1].description == {"suggested_value": 50.0}
+    assert list(schema.schema)[2].description == {"suggested_value": 50.0}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_SCAN_INTERVAL: 60}
     )
     await hass.async_block_till_done()
-    assert entry.options == {CONF_SCAN_INTERVAL: 60}
+    assert entry.options == {CONF_SCAN_INTERVAL: 60, CONF_FORECAST_INTERVAL: "hourly"}
     assert hass.states.get(slow).state == "unknown"  # type: ignore[union-attr]

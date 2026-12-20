@@ -35,12 +35,15 @@ from .api import (
 from .const import (
     CONF_EXPECTED_SPEED,
     CONF_EXPIRES,
+    CONF_FORECAST_INTERVAL,
     CONF_HEADERS,
     CONF_METHOD,
     CONF_SCAN_INTERVAL,
     CONF_TOKEN,
+    DEFAULT_FORECAST_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    FORECAST_INTERVALS,
     MAX_SCAN_INTERVAL,
     METHOD_ROUTE,
     METHOD_SMS,
@@ -185,7 +188,10 @@ class DataPassOptionsFlow(OptionsFlowWithReload):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and save the interval and the speed expected (left empty: none)."""
         if user_input is not None:
-            options: dict[str, Any] = {CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+            options: dict[str, Any] = {
+                CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                CONF_FORECAST_INTERVAL: user_input[CONF_FORECAST_INTERVAL],
+            }
             if expected := user_input.get(CONF_EXPECTED_SPEED):
                 options[CONF_EXPECTED_SPEED] = float(expected)
             return self.async_create_entry(data=options)
@@ -198,6 +204,15 @@ class DataPassOptionsFlow(OptionsFlowWithReload):
                         step=1,
                         mode=selector.NumberSelectorMode.BOX,
                         unit_of_measurement="min",
+                    )
+                ),
+                probatio.Required(
+                    CONF_FORECAST_INTERVAL, default=DEFAULT_FORECAST_INTERVAL
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=list(FORECAST_INTERVALS),
+                        translation_key=CONF_FORECAST_INTERVAL,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
                     )
                 ),
                 probatio.Optional(CONF_EXPECTED_SPEED): selector.NumberSelector(
@@ -218,6 +233,9 @@ class DataPassOptionsFlow(OptionsFlowWithReload):
                 {
                     CONF_SCAN_INTERVAL: self.config_entry.options.get(
                         CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+                    ),
+                    CONF_FORECAST_INTERVAL: self.config_entry.options.get(
+                        CONF_FORECAST_INTERVAL, DEFAULT_FORECAST_INTERVAL
                     ),
                     CONF_EXPECTED_SPEED: self.config_entry.options.get(CONF_EXPECTED_SPEED),
                 },

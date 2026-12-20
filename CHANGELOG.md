@@ -4,6 +4,16 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-20
+
+### Added
+
+- Option *Forecast worked out*: every hour (default), twice a day or once a day. In between the forecast stays as it was.
+
+### Fixed
+
+- *Lasts until* no longer jumps back and forth by a day between the page's updates. A new estimate moves the moment the volume runs out only when it is more than 12 hours off; a new period, volume added or the volume used up count at once. The forecast shown survives a restart.
+
 ## [1.2.0] - 2026-12-20
 
 ### Added

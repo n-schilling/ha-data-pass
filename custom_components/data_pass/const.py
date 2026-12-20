@@ -15,6 +15,15 @@ MAX_SCAN_INTERVAL: Final = 1440
 # Option: the download speed the tariff should have, Mbit/s; none when not set
 CONF_EXPECTED_SPEED: Final = "expected_speed"
 
+# Option: how often the forecast is worked out anew from the figures; in between it
+# stays as it was, so "Lasts until" does not move with every fetch
+CONF_FORECAST_INTERVAL: Final = "forecast_interval"
+FORECAST_HOURLY: Final = "hourly"
+FORECAST_HALF_DAILY: Final = "half_daily"
+FORECAST_DAILY: Final = "daily"
+FORECAST_INTERVALS: Final = (FORECAST_HOURLY, FORECAST_HALF_DAILY, FORECAST_DAILY)
+DEFAULT_FORECAST_INTERVAL: Final = FORECAST_HOURLY
+
 # A problem of the same kind on this many fetches in a row raises its repair
 ISSUE_AFTER: Final = 2
 ISSUE_NO_DATA: Final = "no_data"

@@ -59,10 +59,12 @@
       "init": {
         "data": {
           "scan_interval": "Interval",
+          "forecast_interval": "Forecast worked out",
           "expected_speed": "Expected download speed"
         },
         "data_description": {
           "scan_interval": "Minutes between two fetches of the page.",
+          "forecast_interval": "How often \"Lasts until\" and the usage per day are worked out anew. In between they stay as they are, and \"Lasts until\" moves only when the new estimate is more than half a day off. A new period or volume added counts at once.",
           "expected_speed": "The download speed of the tariff, in Mbit/s. When the page names a lower one, the sensor \"Download speed below expected\" reports a problem. Leave it empty for none."
         }
       }
@@ -189,6 +191,15 @@
     "login_expiring": {
       "title": "The SMS login of Data Pass ends soon",
       "description": "The SMS login of Data Pass lasts until {date}. Renew it before: send an SMS with the text \"login\" to 7277, then open Settings > Devices & services > Data Pass > Reconfigure, choose \"With an SMS login\" and paste the link of the answer. This notice goes away with the new login."
+    }
+  },
+  "selector": {
+    "forecast_interval": {
+      "options": {
+        "hourly": "Every hour",
+        "half_daily": "Twice a day",
+        "daily": "Once a day"
+      }
     }
   }
 }

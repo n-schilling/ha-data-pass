@@ -32,10 +32,12 @@ from .api import (
 from .const import (
     CONF_ADDRESS,
     CONF_EXPIRES,
+    CONF_FORECAST_INTERVAL,
     CONF_HEADERS,
     CONF_METHOD,
     CONF_SCAN_INTERVAL,
     CONF_TOKEN,
+    DEFAULT_FORECAST_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     ISSUE_ADDRESS_CHANGED,
@@ -169,7 +171,11 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
                 translation_placeholders={"error": str(err)},
             ) from err
         self._reach(True)
-        self.forecast = self.history.note(data, dt_util.utcnow())
+        self.forecast = self.history.note(
+            data,
+            dt_util.utcnow(),
+            self.config_entry.options.get(CONF_FORECAST_INTERVAL, DEFAULT_FORECAST_INTERVAL),
+        )
         if self.address and self.address != self.config_entry.data.get(CONF_ADDRESS):
             self.hass.config_entries.async_update_entry(
                 self.config_entry, data={**self.config_entry.data, CONF_ADDRESS: self.address}
