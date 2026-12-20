@@ -146,6 +146,16 @@
             "name": "Usage by day"
           }
         }
+      },
+      "access": {
+        "name": "Access",
+        "state": {
+          "route": "Mobile network",
+          "sms": "SMS login"
+        }
+      },
+      "login_expires": {
+        "name": "Login valid until"
       }
     }
   },

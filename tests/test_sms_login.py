@@ -46,6 +46,8 @@ SMS_HOME = "https://datapass.de/home"
 SMS_USAGE = "https://datapass.de/datennutzung"
 EXPIRES = datetime(2027, 12, 20, 11, 48, 3, tzinfo=UTC)
 MOBILE = "binary_sensor.data_pass_reached_over_mobile_network"
+ACCESS = "sensor.data_pass_access"
+LOGIN_EXPIRES = "sensor.data_pass_login_valid_until"
 REMAINING = "sensor.data_pass_remaining"
 
 
@@ -215,9 +217,19 @@ async def test_user_flow_sms(hass: HomeAssistant, aioclient_mock: AiohttpClientM
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == sms_data()
     await hass.async_block_till_done()
-    # No sensor of the mobile network with a login
+    # No sensor of the mobile network with a login; the way in and when the login ends
     assert hass.states.get(MOBILE) is None
     assert hass.states.get(REMAINING).state == "31.42"  # type: ignore[union-attr]
+    assert hass.states.get(ACCESS).state == METHOD_SMS  # type: ignore[union-attr]
+    expires = hass.states.get(LOGIN_EXPIRES)
+    assert expires is not None
+    assert expires.state == EXPIRES.isoformat()
+    assert expires.attributes["device_class"] == "timestamp"
+    registry = er.async_get(hass)
+    for entity_id in (ACCESS, LOGIN_EXPIRES):
+        item = registry.async_get(entity_id)
+        assert item is not None
+        assert item.entity_category is er.EntityCategory.DIAGNOSTIC
 
 
 @pytest.mark.parametrize(
@@ -291,6 +303,9 @@ async def test_reauth(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get(REMAINING).state == "unavailable"  # type: ignore[union-attr]
+    # The way in and when the login ends stay readable: they come from the entry
+    assert hass.states.get(ACCESS).state == METHOD_SMS  # type: ignore[union-attr]
+    assert hass.states.get(LOGIN_EXPIRES).state == EXPIRES.isoformat()  # type: ignore[union-attr]
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
     flow_id = flows[0]["flow_id"]
@@ -311,6 +326,7 @@ async def test_reauth(
     await hass.async_block_till_done()
     assert entry.data[CONF_TOKEN] == new
     assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(LOGIN_EXPIRES).state == (EXPIRES + timedelta(days=1)).isoformat()  # type: ignore[union-attr]
     assert hass.states.get(REMAINING).state == "31.42"  # type: ignore[union-attr]
 
 
@@ -320,6 +336,8 @@ async def test_reconfigure_to_sms_and_back(
     """The way in changes; the entities stay, only the mobile network goes and comes back."""
     registry = er.async_get(hass)
     assert hass.states.get(MOBILE) is not None
+    assert hass.states.get(ACCESS).state == METHOD_ROUTE  # type: ignore[union-attr]
+    assert hass.states.get(LOGIN_EXPIRES) is None
     result = await entry.start_reconfigure_flow(hass)
     assert result["type"] is FlowResultType.MENU
     result = await hass.config_entries.flow.async_configure(
@@ -334,6 +352,8 @@ async def test_reconfigure_to_sms_and_back(
     assert entry.data == sms_data()
     assert registry.async_get(MOBILE) is None
     assert hass.states.get(REMAINING).state == "31.42"  # type: ignore[union-attr]
+    assert hass.states.get(ACCESS).state == METHOD_SMS  # type: ignore[union-attr]
+    assert registry.async_get(LOGIN_EXPIRES) is not None
 
     serve(aioclient_mock)
     result = await entry.start_reconfigure_flow(hass)
@@ -345,6 +365,8 @@ async def test_reconfigure_to_sms_and_back(
     await hass.async_block_till_done()
     assert entry.data == {CONF_METHOD: METHOD_ROUTE}
     assert hass.states.get(MOBILE).state == "on"  # type: ignore[union-attr]
+    assert hass.states.get(ACCESS).state == METHOD_ROUTE  # type: ignore[union-attr]
+    assert registry.async_get(LOGIN_EXPIRES) is None
 
 
 async def test_login_expiring_repair(
@@ -383,6 +405,21 @@ async def test_diagnostics_without_token(
     assert result["method"] == METHOD_SMS
     assert result["login_expires"] == EXPIRES.isoformat()
     assert TOKEN not in json.dumps(result, default=str)
+    # Nothing of the way over the mobile network
+    assert not {"reached_mobile_network", "address", "address_with_figures"} & set(result)
+
+
+async def test_login_without_expiry(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A token that names no expiry: the sensor is unknown, no repair."""
+    serve_sms(aioclient_mock)
+    entry = MockConfigEntry(domain=DOMAIN, data={**sms_data(), CONF_EXPIRES: None})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(LOGIN_EXPIRES).state == "unknown"  # type: ignore[union-attr]
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_LOGIN_EXPIRING) is None
 
 
 async def test_one_session_without_cookies(

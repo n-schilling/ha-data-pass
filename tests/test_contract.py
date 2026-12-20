@@ -26,6 +26,8 @@ SENSORS = {
     "daily_usage": ("sensor.data_pass_usage_per_day", None, "GB/d"),
     "runs_out": ("sensor.data_pass_lasts_until", "date", None),
     "period_usage": ("sensor.data_pass_expected_by_period_end", "data_size", "GB"),
+    "access": ("sensor.data_pass_access", "enum", None),
+    "login_expires": ("sensor.data_pass_login_valid_until", "timestamp", None),
 }
 BINARY_SENSORS = {
     "mobile_network": ("binary_sensor.data_pass_reached_over_mobile_network", "connectivity", None),
@@ -41,10 +43,14 @@ PASS_KEYS = {"name", "status", "remaining", "total", "unlimited", "start", "end"
 
 
 async def test_entities(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    """Entity IDs, unique IDs, translation keys, classes and units."""
+    """Entity IDs, unique IDs, translation keys, classes and units.
+
+    Over the mobile network there is no SMS login, so no "Login valid until";
+    tests/test_sms_login.py checks it with one.
+    """
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert {item.translation_key for item in entries} == set(ENTITIES)
+    assert {item.translation_key for item in entries} == set(ENTITIES) - {"login_expires"}
     for item in entries:
         entity_id, device_class, unit = ENTITIES[item.translation_key or ""]
         assert item.entity_id == entity_id

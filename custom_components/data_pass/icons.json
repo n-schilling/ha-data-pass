@@ -51,6 +51,16 @@
       },
       "period_usage": {
         "default": "mdi:chart-bell-curve-cumulative"
+      },
+      "access": {
+        "default": "mdi:login",
+        "state": {
+          "route": "mdi:signal-cellular-3",
+          "sms": "mdi:message-lock-outline"
+        }
+      },
+      "login_expires": {
+        "default": "mdi:calendar-clock"
       }
     }
   }

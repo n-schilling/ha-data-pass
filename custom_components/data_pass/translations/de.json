@@ -146,6 +146,16 @@
             "name": "Verbrauch je Tag"
           }
         }
+      },
+      "access": {
+        "name": "Zugang",
+        "state": {
+          "route": "Mobilfunknetz",
+          "sms": "SMS-Login"
+        }
+      },
+      "login_expires": {
+        "name": "Login gültig bis"
       }
     }
   },

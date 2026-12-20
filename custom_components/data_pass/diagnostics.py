@@ -8,7 +8,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_ADDRESS, CONF_METHOD, METHOD_ROUTE
-from .coordinator import DataPassConfigEntry, login_expires
+from .coordinator import DataPassConfigEntry, is_sms, login_expires
 
 
 async def async_get_config_entry_diagnostics(
@@ -23,10 +23,17 @@ async def async_get_config_entry_diagnostics(
         "login_expires": expires.isoformat() if (expires := login_expires(entry.data)) else None,
         "last_update_success": coordinator.last_update_success,
         "last_exception": repr(coordinator.last_exception) if coordinator.last_exception else None,
-        # The public address of pass.telekom.de, not one of the user
-        "reached_mobile_network": coordinator.reached,
-        "address": coordinator.address,
-        "address_with_figures": entry.data.get(CONF_ADDRESS),
+        # Over the mobile network: whether the fetch went over it and the public
+        # address of pass.telekom.de (not one of the user); an SMS login has neither
+        **(
+            {}
+            if is_sms(entry.data)
+            else {
+                "reached_mobile_network": coordinator.reached,
+                "address": coordinator.address,
+                "address_with_figures": entry.data.get(CONF_ADDRESS),
+            }
+        ),
         "forecast": asdict(coordinator.forecast) if coordinator.forecast else None,
         "days_noted": len(coordinator.history.days),
         "data": {

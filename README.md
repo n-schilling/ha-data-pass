@@ -30,7 +30,7 @@ flowchart LR
         coordinator --> repairs
     end
     coordinator --> forecast["Forecast<br/>usage per day, lasts until,<br/>by period end"]
-    coordinator --> entities["Sensors<br/>remaining, total, used,<br/>period, speed, month,<br/>volume runs short, speed below expected,<br/>reached over mobile network"]
+    coordinator --> entities["Sensors<br/>remaining, total, used,<br/>period, speed, month,<br/>volume runs short, speed below expected,<br/>reached over mobile network,<br/>access, login valid until"]
     forecast --> entities
     entities --> automations["Your automations"]
     entities --> card["Dashboard card"]
@@ -48,7 +48,7 @@ Every fetch notes the IPv4 address pass.telekom.de resolves to and whether the p
 
 An SMS with the text `login` to 7277 (free of charge) from the phone with the SIM card answers with a link that works only once. Data Pass opens the link itself: the page answers with a cookie that holds a token for a year (a JWT; the expiry is in it). The token is bound to the headers of the request that opened the link, the browser name and the language; with other headers the page sends the request to an error page and deletes the cookie. Data Pass therefore keeps the token and those headers in the entry and sends both with every fetch, to `datapass.de`, the name the cookie is set for. A link opened in a browser gives a login for that browser, not for Home Assistant.
 
-With a login the pages answer directly. A redirect (to the notice or to the error page), or the notice instead of figures, means the page no longer takes the login: revoked under *Browser-Login* in the page's settings, or expired. Home Assistant then starts the reauthentication, which shows as a repair and asks for the link of a new SMS. From 30 days before the login ends, a repair names the date, so it can be renewed in time. *Reached over mobile network* and the repairs about addresses are for the way over the mobile network only; with a login the sensor is not there.
+With a login the pages answer directly. A redirect (to the notice or to the error page), or the notice instead of figures, means the page no longer takes the login: revoked under *Browser-Login* in the page's settings, or expired. Home Assistant then starts the reauthentication, which shows as a repair and asks for the link of a new SMS. From 30 days before the login ends, a repair names the date, so it can be renewed in time. *Access* says which way the entry takes, and *Login valid until* when the login ends, for an automation of your own; both read the entry, so they stay available while the page does not take the login. *Reached over mobile network* and the repairs about addresses are for the way over the mobile network only; with a login the sensor is not there.
 
 The token stays in the entry; diagnostics and the log never name it.
 
@@ -167,6 +167,23 @@ actions:
         expected are {{ state_attr(trigger.entity_id, 'expected') }} Mbit/s.
 ```
 
+A reminder a week before the SMS login ends (the repair comes 30 days before):
+
+```yaml
+triggers:
+  - trigger: time
+    at:
+      entity_id: sensor.data_pass_login_valid_until
+      offset: "-168:00:00"
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Mobile data
+      message: >-
+        The SMS login of Data Pass ends in a week. Send "login" to 7277 and
+        paste the link under Data Pass > Reconfigure.
+```
+
 ## Known limitations
 
 - Only SIM cards whose figures pass.telekom.de shows, and only while Home Assistant's request goes over that SIM card's mobile network, or with an SMS login.
@@ -205,6 +222,8 @@ On one service device "Data Pass". The entity IDs are those of an English instal
 | `sensor.data_pass_usage_per_day` | `daily_usage` | the usage of a usual day, GB/d, outliers capped (see Forecast); attribute `days`: the days of its own it counts; unknown before the period has run a day |
 | `sensor.data_pass_expected_by_period_end` | `period_usage` | what the period will have used by its end at that rate, GB; can be more than *Total*; attribute `usage_by_day`: what the period had used at the end of each day noted (`date`, `used`), for the card's chart and not recorded |
 | `sensor.data_pass_lasts_until` | `runs_out` | the last day *Remaining* lasts all day at that rate (`date`); unknown when nothing is used or nothing is left |
+| `sensor.data_pass_access` | `access` | the way to the page: `route` (over the mobile network) or `sms` (SMS login) (`enum`, diagnostic); available also while the page does not answer |
+| `sensor.data_pass_login_valid_until` | `login_expires` | with an SMS login only: when it ends, as the token names it (`timestamp`, diagnostic); unknown when the token names no end; available also while the page does not take the login |
 | `binary_sensor.data_pass_volume_runs_short` | `runs_short` | on when the volume runs out before the period ends at the forecast's rate, or is used up (`problem`); attributes `shortfall` (GB beyond the volume) and `lasts_until` (date); unknown without a forecast |
 | `binary_sensor.data_pass_download_speed_below_expected` | `speed_below_expected` | on when the speed the page names is below the option *Expected download speed* (`problem`); attributes `speed` and `expected` in Mbit/s; unknown without the option or a speed on the page |
 | `binary_sensor.data_pass_reached_over_mobile_network` | `mobile_network` | over the mobile network only (not there with an SMS login): on when the last fetch reached the page over the mobile network, off when it got the notice for other lines, unavailable while no page answers (`connectivity`, diagnostic); attribute `address`: the IPv4 address pass.telekom.de resolved to for that fetch (several separated by commas) |

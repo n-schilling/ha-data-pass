@@ -13,14 +13,15 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfInformation
+from homeassistant.const import EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import DataPassData
-from .coordinator import DataPassConfigEntry, DataPassCoordinator
-from .entity import device_info
+from .const import CONF_METHOD, METHOD_ROUTE, METHOD_SMS
+from .coordinator import DataPassConfigEntry, DataPassCoordinator, is_sms, login_expires
+from .entity import device_info, remove_entity
 from .forecast import Forecast
 
 # The coordinator fetches; the entities only read
@@ -117,9 +118,66 @@ async def async_setup_entry(
     entry: DataPassConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the sensors."""
+    """Add the sensors, the way to the page and, with an SMS login, when it ends.
+
+    "Login valid until" exists with an SMS login only; one left from it is removed.
+    """
     coordinator = entry.runtime_data
-    async_add_entities(DataPassSensor(coordinator, description) for description in SENSORS)
+    entities: list[SensorEntity] = [
+        DataPassSensor(coordinator, description) for description in SENSORS
+    ]
+    entities.append(DataPassAccess(coordinator))
+    if is_sms(entry.data):
+        entities.append(DataPassLoginExpires(coordinator))
+    else:
+        remove_entity(hass, "sensor", entry.entry_id, "login_expires")
+    async_add_entities(entities)
+
+
+class _EntryEntity(SensorEntity):
+    """A diagnostic sensor that reads the entry, not a fetch: available also while
+    the page does not answer or no longer takes the login. The entry reloads when it
+    changes, so the state is written once."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: DataPassCoordinator, key: str) -> None:
+        self.coordinator = coordinator
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{entry_id}_{key}"
+        self._attr_device_info = device_info(entry_id)
+
+
+class DataPassAccess(_EntryEntity):
+    """The way to the page: over the mobile network or with an SMS login."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [METHOD_ROUTE, METHOD_SMS]
+
+    def __init__(self, coordinator: DataPassCoordinator) -> None:
+        super().__init__(coordinator, "access")
+
+    @property
+    def native_value(self) -> str:
+        """route or sms."""
+        return str(self.coordinator.config_entry.data.get(CONF_METHOD, METHOD_ROUTE))
+
+
+class DataPassLoginExpires(_EntryEntity):
+    """When the SMS login ends; unknown when its token names no expiry."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: DataPassCoordinator) -> None:
+        super().__init__(coordinator, "login_expires")
+
+    @property
+    def native_value(self) -> datetime | None:
+        """The expiry the token named when the login was made."""
+        return login_expires(self.coordinator.config_entry.data)
 
 
 class DataPassSensor(CoordinatorEntity[DataPassCoordinator], SensorEntity):

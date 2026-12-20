@@ -4,6 +4,16 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- Diagnostic sensors *Access* (over the mobile network or SMS login) and *Login valid until* (with an SMS login, a timestamp for automations). Both read the entry, so they stay available while the page does not take the login.
+
+### Fixed
+
+- Diagnostics no longer name whether the mobile network was reached, nor addresses, with an SMS login: there they mean nothing.
+
 ## [1.1.0] - 2026-12-20
 
 ### Added

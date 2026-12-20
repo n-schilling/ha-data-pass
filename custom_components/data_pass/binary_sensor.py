@@ -7,14 +7,13 @@ from typing import Any
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_EXPECTED_SPEED, DOMAIN, signal_reach
+from .const import CONF_EXPECTED_SPEED, signal_reach
 from .coordinator import DataPassConfigEntry, DataPassCoordinator, is_sms
-from .entity import device_info
+from .entity import device_info, remove_entity
 
 # The coordinator fetches; the entity only reads
 PARALLEL_UPDATES = 0
@@ -38,11 +37,7 @@ async def async_setup_entry(
     if not is_sms(entry.data):
         entities.insert(0, DataPassMobileNetwork(coordinator))
     else:
-        registry = er.async_get(hass)
-        if entity_id := registry.async_get_entity_id(
-            "binary_sensor", DOMAIN, f"{entry.entry_id}_mobile_network"
-        ):
-            registry.async_remove(entity_id)
+        remove_entity(hass, "binary_sensor", entry.entry_id, "mobile_network")
     async_add_entities(entities)
 
 
