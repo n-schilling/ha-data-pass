@@ -2,17 +2,56 @@
   "config": {
     "step": {
       "user": {
-        "description": "Data Pass liest das Datenvolumen deines Mobilfunktarifs von pass.telekom.de. Die Seite zeigt nur Zahlen, wenn die Anfrage über das Mobilfunknetz der SIM-Karte läuft, etwa über einen Mobilfunk-Router oder eine Route für pass.telekom.de über ihn. Absenden prüft die Seite jetzt."
+        "description": "Data Pass liest das Datenvolumen deines Mobilfunktarifs von pass.telekom.de. Die Seite zeigt die Zahlen der SIM-Karte, über die eine Anfrage läuft, oder der SIM-Karte, die per SMS angemeldet ist. Wie erreicht Home Assistant die Seite?",
+        "menu_options": {
+          "route": "Über das Mobilfunknetz",
+          "sms": "Per SMS-Login"
+        }
+      },
+      "reconfigure": {
+        "description": "Wie erreicht Home Assistant pass.telekom.de ab jetzt? Die Sensoren und ihr Verlauf bleiben.",
+        "menu_options": {
+          "route": "Über das Mobilfunknetz",
+          "sms": "Per SMS-Login"
+        }
+      },
+      "route": {
+        "title": "Über das Mobilfunknetz",
+        "description": "Die Anfrage muss über das Mobilfunknetz der SIM-Karte laufen, etwa über einen Mobilfunk-Router oder eine Route für pass.telekom.de über ihn. Absenden prüft die Seite jetzt."
+      },
+      "sms": {
+        "title": "Per SMS-Login",
+        "description": "Schick vom Handy mit der SIM-Karte eine SMS mit dem Text „login“ an 7277 (kostenlos). Die Antwort enthält einen Link, der nur einmal gilt: Öffne ihn nicht am Handy, sondern füge ihn hier ein (oder die ganze SMS). Home Assistant öffnet ihn und erreicht die Seite danach über jede Leitung. Der Login gilt ein Jahr.",
+        "data": {
+          "link": "Link aus der SMS"
+        },
+        "data_description": {
+          "link": "Beginnt mit http://datapass.de/login/?token="
+        }
+      },
+      "reauth_confirm": {
+        "title": "SMS-Login erneuern",
+        "description": "pass.telekom.de nimmt den SMS-Login von Data Pass nicht mehr an: Er wurde auf der Seite unter „Browser-Login“ widerrufen oder ist abgelaufen. Schick noch einmal eine SMS mit dem Text „login“ an 7277 und füge den Link der Antwort hier ein, ohne ihn am Handy zu öffnen.",
+        "data": {
+          "link": "Link aus der SMS"
+        },
+        "data_description": {
+          "link": "Beginnt mit http://datapass.de/login/?token="
+        }
       }
     },
     "error": {
       "cannot_connect": "pass.telekom.de war nicht erreichbar.",
       "no_data": "pass.telekom.de hat ohne Zahlen geantwortet: Die Anfrage läuft nicht über das Mobilfunknetz der SIM-Karte.",
+      "invalid_link": "Kein Login-Link gefunden. Füge den Link aus der SMS ein, er beginnt mit http://datapass.de/login/?token=.",
+      "login_failed": "Der Link hat keinen Login ergeben: Er gilt nur einmal und wurde schon benutzt, oder er ist abgelaufen. Schick eine neue SMS.",
       "page_changed": "pass.telekom.de hat geantwortet, aber die Zahlen ließen sich nicht lesen. Die Seite hat sich vielleicht geändert.",
       "unknown": "Unerwarteter Fehler."
     },
     "abort": {
-      "single_instance_allowed": "Data Pass ist schon eingerichtet."
+      "single_instance_allowed": "Data Pass ist schon eingerichtet.",
+      "reauth_successful": "Der SMS-Login ist erneuert.",
+      "reconfigure_successful": "Data Pass erreicht die Seite jetzt auf dem neuen Weg."
     }
   },
   "options": {
@@ -119,6 +158,9 @@
     },
     "page_changed": {
       "message": "Die Zahlen von pass.telekom.de ließen sich nicht lesen: {error}"
+    },
+    "login_gone": {
+      "message": "pass.telekom.de nimmt den SMS-Login nicht mehr an."
     }
   },
   "issues": {
@@ -133,6 +175,10 @@
     "address_changed": {
       "title": "pass.telekom.de hat eine neue Adresse",
       "description": "pass.telekom.de antwortet unter {new} ohne Zahlen; der letzte Abruf mit Zahlen erreichte die Seite unter {old}. Eine Route, die pass.telekom.de nach Adresse über den Mobilfunk-Router schickt, muss jetzt {new} erfassen oder besser den Namen pass.telekom.de. Bis die Seite wieder Zahlen zeigt, sind die Zahlen von Data Pass nicht verfügbar; dann verschwindet dieser Hinweis von selbst."
+    },
+    "login_expiring": {
+      "title": "Der SMS-Login von Data Pass läuft bald ab",
+      "description": "Der SMS-Login von Data Pass gilt bis {date}. Erneuere ihn vorher: Schick eine SMS mit dem Text „login“ an 7277, öffne dann Einstellungen > Geräte & Dienste > Data Pass > Neu konfigurieren, wähle „Per SMS-Login“ und füge den Link der Antwort ein. Mit dem neuen Login verschwindet dieser Hinweis."
     }
   }
 }

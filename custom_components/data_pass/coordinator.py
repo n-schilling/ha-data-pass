@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime, timedelta
 import logging
 import socket
+from typing import Any
+
+import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession, async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -19,19 +25,27 @@ from .api import (
     DataPassConnectionError,
     DataPassData,
     DataPassError,
+    DataPassLoginError,
     DataPassNoDataError,
     DataPassPageChangedError,
 )
 from .const import (
     CONF_ADDRESS,
+    CONF_EXPIRES,
+    CONF_HEADERS,
+    CONF_METHOD,
     CONF_SCAN_INTERVAL,
+    CONF_TOKEN,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     ISSUE_ADDRESS_CHANGED,
     ISSUE_AFTER,
+    ISSUE_LOGIN_EXPIRING,
     ISSUE_NO_DATA,
     ISSUE_PAGE_CHANGED,
     ISSUES,
+    LOGIN_RENEW_DAYS,
+    METHOD_SMS,
     scan_interval,
     signal_reach,
 )
@@ -50,14 +64,46 @@ _PROBLEMS: dict[type[DataPassError], str] = {
 }
 
 
-def async_client(hass: HomeAssistant) -> DataPassClient:
-    """A client on Home Assistant's shared session for IPv4.
+def is_sms(data: Mapping[str, Any]) -> bool:
+    """The entry reaches the page with an SMS login rather than over the mobile network."""
+    return data.get(CONF_METHOD) == METHOD_SMS
 
-    IPv4 only: a route that sends the page's name over the mobile line matches
-    IPv4 addresses, and a request over IPv6 would take the other line and get
-    no figures.
+
+# One session for the SMS login and its fetches, made once and closed with Home Assistant
+DATA_SESSION: HassKey[aiohttp.ClientSession] = HassKey(f"{DOMAIN}_session")
+
+
+def async_login_session(hass: HomeAssistant) -> aiohttp.ClientSession:
+    """A session of its own that keeps no cookies, for the SMS login and its fetches.
+
+    The shared session keeps cookies for every integration; the token goes only
+    where the entry sends it.
     """
+    if (session := hass.data.get(DATA_SESSION)) is None or session.closed:
+        session = hass.data[DATA_SESSION] = async_create_clientsession(
+            hass, family=socket.AF_INET, cookie_jar=aiohttp.DummyCookieJar()
+        )
+    return session
+
+
+def async_client(hass: HomeAssistant, data: Mapping[str, Any] | None = None) -> DataPassClient:
+    """The client for an entry's data: with its SMS login, or over the mobile network.
+
+    IPv4 only, either way: a route that sends the page's name over the mobile line
+    matches IPv4 addresses, and a request over IPv6 would take the other line and
+    get no figures.
+    """
+    if data is not None and is_sms(data):
+        return DataPassClient(
+            async_login_session(hass), token=data[CONF_TOKEN], headers=data[CONF_HEADERS]
+        )
     return DataPassClient(async_get_clientsession(hass, family=socket.AF_INET))
+
+
+def login_expires(data: Mapping[str, Any]) -> datetime | None:
+    """When the SMS login of an entry ends, None for an entry without one."""
+    expires = data.get(CONF_EXPIRES) if is_sms(data) else None
+    return dt_util.parse_datetime(expires) if expires else None
 
 
 type DataPassConfigEntry = ConfigEntry[DataPassCoordinator]
@@ -96,8 +142,14 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
         self.forecast: Forecast | None = None
 
     async def _async_update_data(self) -> DataPassData:
+        self._check_login_expiry()
         try:
             data = await self.client.async_fetch()
+        except DataPassLoginError as err:
+            # Home Assistant starts the reauthentication and shows it as a repair
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="login_gone"
+            ) from err
         except DataPassError as err:
             # The data page, even one that cannot be read, comes only over the mobile network
             self._reach(
@@ -126,6 +178,23 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
         for issue in ISSUES:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
         return data
+
+    def _check_login_expiry(self) -> None:
+        """A repair from LOGIN_RENEW_DAYS before the SMS login ends; a new login takes it away."""
+        expires = login_expires(self.config_entry.data)
+        if expires is None or expires - dt_util.utcnow() > timedelta(days=LOGIN_RENEW_DAYS):
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_LOGIN_EXPIRING)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            ISSUE_LOGIN_EXPIRING,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_LOGIN_EXPIRING,
+            translation_placeholders={"date": dt_util.as_local(expires).date().isoformat()},
+            learn_more_url="https://github.com/n-schilling/ha-data-pass#sms-login",
+        )
 
     def _reach(self, reached: bool | None) -> None:
         """Keep what this fetch reached and tell the entity that shows it.

@@ -2,17 +2,56 @@
   "config": {
     "step": {
       "user": {
-        "description": "Data Pass reads the data volume of your mobile tariff from pass.telekom.de. The page shows figures only when the request goes over the mobile network of the SIM card, for example through a mobile router or a route for pass.telekom.de over it. Submit to test the page now."
+        "description": "Data Pass reads the data volume of your mobile tariff from pass.telekom.de. The page shows figures for the SIM card a request goes over, or for the SIM card logged in by SMS. How does Home Assistant reach it?",
+        "menu_options": {
+          "route": "Over the mobile network",
+          "sms": "With an SMS login"
+        }
+      },
+      "reconfigure": {
+        "description": "How does Home Assistant reach pass.telekom.de from now on? The sensors and their history stay.",
+        "menu_options": {
+          "route": "Over the mobile network",
+          "sms": "With an SMS login"
+        }
+      },
+      "route": {
+        "title": "Over the mobile network",
+        "description": "The request has to go over the mobile network of the SIM card, for example through a mobile router or a route for pass.telekom.de over it. Submit to test the page now."
+      },
+      "sms": {
+        "title": "With an SMS login",
+        "description": "From the phone with the SIM card, send an SMS with the text \"login\" to 7277 (free of charge). The answer holds a link that works only once: do not open it on the phone, paste it here (or the whole SMS). Home Assistant opens it and then reaches the page over any line. The login lasts a year.",
+        "data": {
+          "link": "Link from the SMS"
+        },
+        "data_description": {
+          "link": "Starts with http://datapass.de/login/?token="
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew the SMS login",
+        "description": "pass.telekom.de no longer takes the SMS login of Data Pass: it was revoked under \"Browser-Login\" on the page, or it has expired. Send an SMS with the text \"login\" to 7277 again and paste the link of the answer here, without opening it on the phone.",
+        "data": {
+          "link": "Link from the SMS"
+        },
+        "data_description": {
+          "link": "Starts with http://datapass.de/login/?token="
+        }
       }
     },
     "error": {
       "cannot_connect": "pass.telekom.de could not be reached.",
       "no_data": "pass.telekom.de answered without figures: the request does not go over the mobile network of the SIM card.",
+      "invalid_link": "No login link found. Paste the link of the SMS, it starts with http://datapass.de/login/?token=.",
+      "login_failed": "The link gave no login: it works only once and was used already, or it has expired. Send a new SMS.",
       "page_changed": "pass.telekom.de answered, but its figures could not be read. The page may have changed.",
       "unknown": "Unexpected error."
     },
     "abort": {
-      "single_instance_allowed": "Data Pass is set up already."
+      "single_instance_allowed": "Data Pass is set up already.",
+      "reauth_successful": "The SMS login is renewed.",
+      "reconfigure_successful": "Data Pass reaches the page the new way."
     }
   },
   "options": {
@@ -119,6 +158,9 @@
     },
     "page_changed": {
       "message": "The figures of pass.telekom.de could not be read: {error}"
+    },
+    "login_gone": {
+      "message": "pass.telekom.de no longer takes the SMS login."
     }
   },
   "issues": {
@@ -133,6 +175,10 @@
     "address_changed": {
       "title": "pass.telekom.de has a new address",
       "description": "pass.telekom.de answers without figures from {new}; the last fetch with figures reached it at {old}. A route that sends pass.telekom.de over the mobile router by its address must now cover {new}, or better match the name pass.telekom.de. The figures of Data Pass are unavailable until the page shows figures again; then this notice goes away by itself."
+    },
+    "login_expiring": {
+      "title": "The SMS login of Data Pass ends soon",
+      "description": "The SMS login of Data Pass lasts until {date}. Renew it before: send an SMS with the text \"login\" to 7277, then open Settings > Devices & services > Data Pass > Reconfigure, choose \"With an SMS login\" and paste the link of the answer. This notice goes away with the new login."
     }
   }
 }

@@ -6,7 +6,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
-from .const import DOMAIN, ISSUES
+from .const import DOMAIN, ISSUE_LOGIN_EXPIRING, ISSUES
 from .coordinator import DATA_PROBLEMS, DataPassConfigEntry, DataPassCoordinator, async_client
 from .forecast import UsageHistory
 from .frontend import async_register_card, async_remove_card_resource, async_unload_card
@@ -16,7 +16,7 @@ PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: DataPassConfigEntry) -> bool:
     """Fetch once, add the entities and the card."""
-    coordinator = DataPassCoordinator(hass, entry, async_client(hass))
+    coordinator = DataPassCoordinator(hass, entry, async_client(hass, entry.data))
     await coordinator.history.async_load()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
@@ -36,5 +36,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: DataPassConfigEntry) ->
     async_unload_card(hass)
     await async_remove_card_resource(hass)
     hass.data.get(DATA_PROBLEMS, {}).pop(entry.entry_id, None)
-    for issue in ISSUES:
+    for issue in (*ISSUES, ISSUE_LOGIN_EXPIRING):
         ir.async_delete_issue(hass, DOMAIN, issue)

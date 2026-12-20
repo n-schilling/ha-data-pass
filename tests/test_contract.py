@@ -86,7 +86,12 @@ def test_translations_complete() -> None:
     assert keys(english) == keys(german)
     assert set(english["entity"]["sensor"]) == set(SENSORS)
     assert set(english["entity"]["binary_sensor"]) == set(BINARY_SENSORS)
-    assert set(english["issues"]) == {"no_data", "page_changed", "address_changed"}
+    assert set(english["issues"]) == {
+        "no_data",
+        "page_changed",
+        "address_changed",
+        "login_expiring",
+    }
     icons = json.loads((COMPONENT / "icons.json").read_text(encoding="utf-8"))
     assert set(icons["entity"]["sensor"]) == set(SENSORS)
     assert set(icons["entity"]["binary_sensor"]) == set(BINARY_SENSORS)

@@ -8,7 +8,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
@@ -17,16 +17,24 @@ from custom_components.data_pass.const import CONF_EXPECTED_SPEED, CONF_SCAN_INT
 from .conftest import DOMAIN, HOME, page, serve
 
 
-async def test_user_flow(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
-    """The form asks for nothing; submitting fetches once and creates the entry."""
-    serve(aioclient_mock)
+async def _route(hass: HomeAssistant) -> ConfigFlowResult:
+    """The flow at the step over the mobile network."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "route"}
+    )
+
+
+async def test_user_flow(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Over the mobile network the form asks for nothing; submitting fetches once."""
+    serve(aioclient_mock)
+    result = await _route(hass)
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    assert result["step_id"] == "route"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Data Pass"
-    assert result["data"] == {}
+    assert result["data"] == {"method": "route"}
 
 
 @pytest.mark.parametrize(
@@ -42,7 +50,7 @@ async def test_user_flow_errors(
 ) -> None:
     """A failed test fetch names why and can be tried again."""
     aioclient_mock.get(HOME, **answer)  # type: ignore[arg-type]
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await _route(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
@@ -54,7 +62,7 @@ async def test_user_flow_errors(
 
 async def test_user_flow_unexpected(hass: HomeAssistant) -> None:
     """An unexpected error is logged and shown as such."""
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await _route(hass)
     with patch(
         "custom_components.data_pass.api.DataPassClient.async_fetch", side_effect=ValueError
     ):

@@ -38,7 +38,7 @@ rules:
   runtime-data: done
   test-before-configure:
     status: done
-    comment: The config flow fetches both pages before it creates the entry.
+    comment: The config flow fetches both pages before it creates the entry, with the SMS login when there is one.
   test-before-setup:
     status: done
     comment: async_config_entry_first_refresh raises ConfigEntryNotReady.
@@ -56,7 +56,7 @@ rules:
     comment: README, Installation parameters (the interval).
   docs-installation-parameters:
     status: done
-    comment: The config flow asks for nothing; the README says what it tests.
+    comment: README, Installation parameters (the way to the page, the SMS link).
   entity-unavailable:
     status: done
     comment: CoordinatorEntity; a failed fetch makes every sensor unavailable.
@@ -66,8 +66,8 @@ rules:
     comment: The coordinator logs once when fetching fails and once when it works again.
   parallel-updates: done
   reauthentication-flow:
-    status: exempt
-    comment: The page needs no credentials.
+    status: done
+    comment: With an SMS login, a page that no longer takes it starts the reauthentication for a new link.
   test-coverage:
     status: done
     comment: CI fails below 95 %.
@@ -107,8 +107,8 @@ rules:
   exception-translations: done
   icon-translations: done
   reconfiguration-flow:
-    status: exempt
-    comment: Nothing to reconfigure; the interval is an option.
+    status: done
+    comment: Reconfigure changes the way to the page, over the mobile network or with an SMS login.
   repair-issues:
     status: done
     comment: no_data (the request does not go over the SIM card, naming the address), address_changed (no figures from another address than the last fetch with figures) and page_changed.

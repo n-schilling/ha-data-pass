@@ -1,30 +1,48 @@
 """Reads the data volume of the mobile tariff from pass.telekom.de.
 
-The page answers with figures only when the request reaches it over the mobile
-network of the SIM card; over any other line it shows a notice instead. It is a
-page rendered on the server without an API, so the figures are read from its
-HTML.
+The page answers with figures when the request reaches it over the mobile network
+of the SIM card; over any other line it shows a notice instead, unless the
+request carries the login of an SMS: "login" to 7277 answers with a link that
+works once and sets a cookie with a token for a year. The token is bound to the
+User-Agent and Accept-Language of the request that opened the link; with other
+headers the page sends it to an error page and deletes the cookie. It is a page
+rendered on the server without an API, so the figures are read from its HTML,
+the same with either way in.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+import json
 import re
 import socket
 from typing import Any
 
 import aiohttp
 from bs4 import BeautifulSoup, Tag
+from yarl import URL
 
 HOST = "pass.telekom.de"
 BASE_URL = f"https://{HOST}"
 HOME_PATH = "/home"
 USAGE_PATH = "/datennutzung"
 TIMEOUT = aiohttp.ClientTimeout(total=30)
-# The page serves browsers; a client without a browser's name gets no page
+# The page serves browsers; a client without a browser's name gets no page. An SMS
+# login is bound to the headers that opened its link, so an entry keeps those
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept-Language": "de-DE,de;q=0.9"}
+
+# The host of the SMS login: its cookie is set for this name
+LOGIN_URL = "https://datapass.de"
+TOKEN_COOKIE = "Apollo-Jat"
+_LINK = re.compile(
+    r"(?:https?://)?(?:www\.)?(?:datapass\.de|pass\.telekom\.de)/login/?\?[^\s\"'<>]+",
+    re.IGNORECASE,
+)
+_REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 5
 
 # Decimal units, as the page counts them
 UNITS = {"kb": 1e-6, "mb": 1e-3, "gb": 1.0, "tb": 1e3}
@@ -45,6 +63,10 @@ class DataPassConnectionError(DataPassError):
 
 class DataPassNoDataError(DataPassError):
     """The page answered without figures: the request did not go over the SIM card."""
+
+
+class DataPassLoginError(DataPassError):
+    """The SMS login is missing, used already, revoked or expired."""
 
 
 class DataPassPageChangedError(DataPassError):
@@ -156,6 +178,52 @@ async def resolve() -> str | None:
     return ", ".join(addresses) or None
 
 
+def login_link(text: str | None) -> str | None:
+    """The login link in what was pasted (the link or the whole SMS), over https; None without one."""
+    match = _LINK.search(text or "")
+    if match is None:
+        return None
+    found = match[0] if "://" in match[0] else f"https://{match[0]}"
+    url = URL(found)
+    if not url.query.get("token"):
+        return None
+    return str(url.with_scheme("https"))
+
+
+def token_expiry(token: str) -> datetime | None:
+    """When the login ends: the expiry the token names (a JWT), None when it names none."""
+    try:
+        payload = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return datetime.fromtimestamp(int(claims["exp"]), UTC)
+    except IndexError, KeyError, TypeError, ValueError, OverflowError:
+        return None
+
+
+async def async_login(session: aiohttp.ClientSession, link: str, headers: dict[str, str]) -> str:
+    """Open the link of the SMS and return the token its cookie holds.
+
+    The redirects are followed one by one, as the cookie comes with one of them.
+    Errors never name the link: it holds the one-time code.
+    """
+    url = URL(link)
+    for _ in range(MAX_REDIRECTS):
+        try:
+            async with session.get(
+                url, headers=headers, timeout=TIMEOUT, allow_redirects=False
+            ) as response:
+                cookie = response.cookies.get(TOKEN_COOKIE)
+                if cookie is not None and cookie.value:
+                    return cookie.value
+                location = response.headers.get("Location")
+                if response.status not in _REDIRECTS or not location:
+                    break
+                url = response.url.join(URL(location))
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise DataPassConnectionError(type(err).__name__) from err
+    raise DataPassLoginError("the link set no login: it was used already or has expired")
+
+
 def _is_data_page(soup: BeautifulSoup) -> bool:
     """The page of the data app, as opposed to the notice for other lines."""
     return soup.find("meta", attrs={"name": "apollo-page-id"}) is not None
@@ -245,21 +313,41 @@ def parse_usage(html: str) -> float:
 class DataPassClient:
     """Fetches and reads both pages.
 
-    The session decides the address family: it must use IPv4 only, so the request
-    takes a route that is set for the page's name (such a route matches IPv4).
-    After a fetch, address is what pass.telekom.de resolved to for it (IPv4, as
+    Without a token the request has to go over the mobile network. The session
+    decides the address family: it must use IPv4 only, so the request takes a
+    route that is set for the page's name (such a route matches IPv4). After
+    such a fetch, address is what pass.telekom.de resolved to for it (IPv4, as
     the session connects), also when the page answered without figures.
+
+    With the token of an SMS login any line will do. The pages then answer
+    directly; a redirect (to the notice or to the error page) or a page without
+    figures means the login is gone.
     """
 
-    def __init__(self, session: aiohttp.ClientSession) -> None:
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        token: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self._session = session
+        self._token = token
+        self._headers = dict(headers or HEADERS)
+        if token:
+            self._headers["Cookie"] = f"{TOKEN_COOKIE}={token}"
         self.address: str | None = None
 
     async def _get(self, path: str) -> str:
+        base = LOGIN_URL if self._token else BASE_URL
         try:
             async with self._session.get(
-                BASE_URL + path, headers=HEADERS, timeout=TIMEOUT, allow_redirects=True
+                base + path,
+                headers=self._headers,
+                timeout=TIMEOUT,
+                allow_redirects=not self._token,
             ) as response:
+                if self._token and response.status in _REDIRECTS:
+                    raise DataPassLoginError("the page did not take the login")
                 response.raise_for_status()
                 return await response.text()
         except (aiohttp.ClientError, TimeoutError) as err:
@@ -267,9 +355,15 @@ class DataPassClient:
 
     async def async_fetch(self) -> DataPassData:
         """Both pages: the start page first, so a line without figures stops there."""
-        self.address = await resolve()
-        home = parse_home(await self._get(HOME_PATH))
-        used = parse_usage(await self._get(USAGE_PATH))
+        if not self._token:
+            self.address = await resolve()
+        try:
+            home = parse_home(await self._get(HOME_PATH))
+            used = parse_usage(await self._get(USAGE_PATH))
+        except DataPassNoDataError as err:
+            if self._token:
+                raise DataPassLoginError("the page showed no figures for the login") from err
+            raise
         return DataPassData(
             passes=home.passes,
             download_speed=home.download_speed,

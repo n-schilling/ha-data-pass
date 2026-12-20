@@ -26,6 +26,19 @@ ISSUES: Final = (ISSUE_NO_DATA, ISSUE_PAGE_CHANGED, ISSUE_ADDRESS_CHANGED)
 # Entry data: the IPv4 address of pass.telekom.de the last fetch with figures reached
 CONF_ADDRESS: Final = "address"
 
+# Entry data: how the page is reached. Over the mobile network (a mobile router or a
+# route over it), or from any line with the login of the SMS "login" to 7277
+CONF_METHOD: Final = "method"
+METHOD_ROUTE: Final = "route"
+METHOD_SMS: Final = "sms"
+# Entry data of the SMS login: its token, the headers it is bound to and when it ends
+CONF_TOKEN: Final = "token"
+CONF_HEADERS: Final = "headers"
+CONF_EXPIRES: Final = "expires"
+# The login ends after a year; this many days before, a repair says to renew it
+LOGIN_RENEW_DAYS: Final = 30
+ISSUE_LOGIN_EXPIRING: Final = "login_expiring"
+
 
 def signal_reach(entry_id: str) -> str:
     """The signal of a fetch: which address it reached and whether over the mobile network."""

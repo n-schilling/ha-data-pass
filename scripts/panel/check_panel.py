@@ -284,7 +284,10 @@ class Instance:
     async def _seed(self, api: Api) -> None:
         """The config entry (its test fetch reaches the stand-in), a dashboard, a user."""
         flow = await api.post(self.token, "/api/config/config_entries/flow", {"handler": DOMAIN})
-        result = await api.post(self.token, f"/api/config/config_entries/flow/{flow['flow_id']}")
+        # The way over the mobile network, then its test fetch
+        path = f"/api/config/config_entries/flow/{flow['flow_id']}"
+        await api.post(self.token, path, {"next_step_id": "route"})
+        result = await api.post(self.token, path)
         if result.get("type") != "create_entry" or result["result"]["state"] != "loaded":
             raise RuntimeError(f"{TITLE} did not load: {result}")
         self.entry_id = result["result"]["entry_id"]

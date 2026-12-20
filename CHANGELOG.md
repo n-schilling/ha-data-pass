@@ -4,6 +4,17 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-20
+
+### Added
+
+- A second way to the page: with an SMS login over any line. Send "login" to 7277 and paste the link of the answer; Data Pass opens it and keeps the login for a year, so no route over the mobile network is needed. Setting up asks for the way; **Reconfigure** changes it, and the sensors stay.
+- Reauthentication when the page no longer takes the login, and a repair 30 days before it ends.
+
+### Changed
+
+- *Reached over mobile network* exists only for the way over the mobile network.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

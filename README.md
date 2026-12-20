@@ -23,10 +23,10 @@ The pictures show made-up data. The dashboard card for every user (more of it un
 
 ```mermaid
 flowchart LR
-    page["pass.telekom.de<br/>over the SIM card's<br/>mobile network"] -- "IPv4, every hour" --> coordinator
+    page["pass.telekom.de<br/>over the SIM card's mobile network,<br/>or any line with an SMS login"] -- "IPv4, every hour" --> coordinator
     subgraph integration["Data Pass"]
         coordinator["Fetch and read<br/>/home and /datennutzung"]
-        repairs["Repairs<br/>no figures, new address,<br/>page changed"]
+        repairs["Repairs<br/>no figures, new address,<br/>page changed, login ends"]
         coordinator --> repairs
     end
     coordinator --> forecast["Forecast<br/>usage per day, lasts until,<br/>by period end"]
@@ -38,9 +38,19 @@ flowchart LR
 
 ### Where the figures come from
 
-pass.telekom.de shows figures only to a request that comes over the mobile network of the SIM card; over any other line it shows a notice instead. Home Assistant therefore has to reach the page over that SIM card: on a mobile router as its only line, or through a route in the router of the home that sends the name `pass.telekom.de` over the mobile line. Such routes match the IPv4 addresses the name resolves to, so Data Pass fetches over IPv4 only; a request over IPv6 would take the other line. A route for the page's address works too, as long as the page keeps that address. The page says it uses no data volume.
+pass.telekom.de shows figures to a request that comes over the mobile network of the SIM card; over any other line it shows a notice instead, unless the request carries an [SMS login](#sms-login). Data Pass reaches the page one of two ways, chosen when it is set up and changed with **Reconfigure**: over the mobile network, or with an SMS login over any line. Both read the same pages the same way.
+
+Over the mobile network, Home Assistant has to reach the page over that SIM card: on a mobile router as its only line, or through a route in the router of the home that sends the name `pass.telekom.de` over the mobile line. Such routes match the IPv4 addresses the name resolves to, so Data Pass fetches over IPv4 only; a request over IPv6 would take the other line. A route for the page's address works too, as long as the page keeps that address. The page says it uses no data volume.
 
 Every fetch notes the IPv4 address pass.telekom.de resolves to and whether the page answered over the mobile network (the data page) or with its notice for other lines. *Reached over mobile network* shows both, also while the figures are unavailable, so an automation can react to a lost route. Data Pass keeps the address of the last fetch with figures; when the page later answers without figures from another address, the repair says that the address changed.
+
+### SMS login
+
+An SMS with the text `login` to 7277 (free of charge) from the phone with the SIM card answers with a link that works only once. Data Pass opens the link itself: the page answers with a cookie that holds a token for a year (a JWT; the expiry is in it). The token is bound to the headers of the request that opened the link, the browser name and the language; with other headers the page sends the request to an error page and deletes the cookie. Data Pass therefore keeps the token and those headers in the entry and sends both with every fetch, to `datapass.de`, the name the cookie is set for. A link opened in a browser gives a login for that browser, not for Home Assistant.
+
+With a login the pages answer directly. A redirect (to the notice or to the error page), or the notice instead of figures, means the page no longer takes the login: revoked under *Browser-Login* in the page's settings, or expired. Home Assistant then starts the reauthentication, which shows as a repair and asks for the link of a new SMS. From 30 days before the login ends, a repair names the date, so it can be renewed in time. *Reached over mobile network* and the repairs about addresses are for the way over the mobile network only; with a login the sensor is not there.
+
+The token stays in the entry; diagnostics and the log never name it.
 
 The page has no interface for programs. Data Pass reads its HTML: the start page (`/home`) for the passes, the period, the speed and the billing month, the usage page (`/datennutzung`) for what the current calendar month used in all.
 
@@ -159,7 +169,8 @@ actions:
 
 ## Known limitations
 
-- Only SIM cards whose figures pass.telekom.de shows, and only while Home Assistant's request goes over that SIM card's mobile network.
+- Only SIM cards whose figures pass.telekom.de shows, and only while Home Assistant's request goes over that SIM card's mobile network, or with an SMS login.
+- An SMS login lasts a year and has to be renewed by a new SMS; the page may also end it earlier (revoked, or changed on the page's side).
 - The page counts with a delay of its own (it names the time of its last update), so the figures can be some hours behind.
 - *Used this month* is the calendar month, as the usage page counts it; the tariff's period may start on another day. What the period used is *Total* − *Remaining*.
 - The figures are read from the page's HTML; when the page changes, Data Pass needs an update (the repair says so).
@@ -169,6 +180,8 @@ actions:
 - **Repair "Data Pass gets no figures"**: the request does not go over the SIM card. Check the mobile router and the route for `pass.telekom.de`; a route for the name must cover IPv4, a route for the address must cover the address the repair names. Open https://pass.telekom.de from a device on that line to see whether the page shows figures there.
 - **Repair "pass.telekom.de has a new address"**: the page answers without figures from another address than before. A route by address has to follow the new one; a route for the name does not.
 - **Some routers stop applying a route for a name after the main line reconnects** (seen on a UniFi gateway): *Reached over mobile network* turns off although the route is set. Switching the route off and on again, or a route for the address instead, helps.
+- **Reauthentication "Renew the SMS login"**: the page no longer takes the login. Send a new SMS with `login` to 7277 and paste the link of the answer into the repair, without opening it on the phone. A link works only once: one opened before gives the error that the link gave no login.
+- **Repair "The SMS login of Data Pass ends soon"**: renew it the same way through **Settings → Devices & services → Data Pass → ⋮ → Reconfigure → With an SMS login**.
 - **Repair "Data Pass cannot read pass.telekom.de"**: the page changed. Please open an issue.
 - **Sensors unavailable without a repair**: the page could not be reached; the next fetch tries again. The debug log (`custom_components.data_pass`) names the error.
 
@@ -194,19 +207,19 @@ On one service device "Data Pass". The entity IDs are those of an English instal
 | `sensor.data_pass_lasts_until` | `runs_out` | the last day *Remaining* lasts all day at that rate (`date`); unknown when nothing is used or nothing is left |
 | `binary_sensor.data_pass_volume_runs_short` | `runs_short` | on when the volume runs out before the period ends at the forecast's rate, or is used up (`problem`); attributes `shortfall` (GB beyond the volume) and `lasts_until` (date); unknown without a forecast |
 | `binary_sensor.data_pass_download_speed_below_expected` | `speed_below_expected` | on when the speed the page names is below the option *Expected download speed* (`problem`); attributes `speed` and `expected` in Mbit/s; unknown without the option or a speed on the page |
-| `binary_sensor.data_pass_reached_over_mobile_network` | `mobile_network` | on when the last fetch reached the page over the mobile network, off when it got the notice for other lines, unavailable while no page answers (`connectivity`, diagnostic); attribute `address`: the IPv4 address pass.telekom.de resolved to for that fetch (several separated by commas) |
+| `binary_sensor.data_pass_reached_over_mobile_network` | `mobile_network` | over the mobile network only (not there with an SMS login): on when the last fetch reached the page over the mobile network, off when it got the notice for other lines, unavailable while no page answers (`connectivity`, diagnostic); attribute `address`: the IPv4 address pass.telekom.de resolved to for that fetch (several separated by commas) |
 
 `passes` is a list with one entry per pass: `name`, `status` (as the page writes it), `remaining` and `total` (GB, `null` without a volume), `unlimited`, `start` and `end` (ISO time or `null`).
 
 ## Installation
 
-There are two ways to install Data Pass, and each one is complete in itself. Both need Home Assistant 2026.12 or later, and a line over the SIM card's mobile network (see [Where the figures come from](#where-the-figures-come-from)).
+There are two ways to install Data Pass, and each one is complete in itself. Both need Home Assistant 2026.12 or later, and either a line over the SIM card's mobile network or the phone with the SIM card for an SMS login (see [Where the figures come from](#where-the-figures-come-from)).
 
 ### Installation by link
 
 1. Open **Settings → Marketplace → Add from link** (top right), enter `https://github.com/n-schilling/ha-data-pass` as GitHub link and add it. This asks you to connect GitHub once.
 2. Install **Data Pass** and restart Home Assistant.
-3. **Settings → Devices & services → Add integration → Data Pass**, then **Submit**: Data Pass fetches the page once and is set up when it shows figures.
+3. **Settings → Devices & services → Add integration → Data Pass**, then choose the way to the page (see [Installation parameters](#installation-parameters)): Data Pass fetches the page once and is set up when it shows figures.
 
 ### Fully manual installation
 
@@ -216,11 +229,11 @@ Without the Marketplace, by copying the files yourself. Home Assistant then does
 2. Unpack it. Inside is the folder `custom_components/data_pass`.
 3. Copy the folder `data_pass` into the `custom_components` folder of your configuration directory, the one that holds `configuration.yaml`, so that it ends up as `custom_components/data_pass`. Create `custom_components` if it does not exist yet.
 4. Restart Home Assistant.
-5. **Settings → Devices & services → Add integration → Data Pass**, then **Submit**: Data Pass fetches the page once and is set up when it shows figures.
+5. **Settings → Devices & services → Add integration → Data Pass**, then choose the way to the page (see [Installation parameters](#installation-parameters)): Data Pass fetches the page once and is set up when it shows figures.
 
 ### Installation parameters
 
-Setting up asks for nothing: there are no credentials, the page shows the SIM card the request goes over. One entry only. The option **Interval** (**Settings → Devices & services → Data Pass → Configure**) sets the minutes between two fetches, 15 to 1440, by default 60. The option **Expected download speed** (Mbit/s, empty by default) is the speed the tariff should have; when the page names a lower one (it writes "bis zu 100 Mbit/s", or a throttled speed in kbit/s), *Download speed below expected* reports a problem.
+Setting up asks for the way to the page. **Over the mobile network** asks for nothing more: the page shows the SIM card the request goes over. **With an SMS login** asks for the link of the SMS: send `login` to 7277 from the phone with the SIM card and paste the link of the answer (or the whole SMS) without opening it on the phone. **⋮ → Reconfigure** changes the way later; the sensors and their history stay. One entry only. The option **Interval** (**Settings → Devices & services → Data Pass → Configure**) sets the minutes between two fetches, 15 to 1440, by default 60. The option **Expected download speed** (Mbit/s, empty by default) is the speed the tariff should have; when the page names a lower one (it writes "bis zu 100 Mbit/s", or a throttled speed in kbit/s), *Download speed below expected* reports a problem.
 
 ### Removal
 

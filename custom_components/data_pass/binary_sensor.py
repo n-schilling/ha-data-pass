@@ -7,12 +7,13 @@ from typing import Any
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_EXPECTED_SPEED, signal_reach
-from .coordinator import DataPassConfigEntry, DataPassCoordinator
+from .const import CONF_EXPECTED_SPEED, DOMAIN, signal_reach
+from .coordinator import DataPassConfigEntry, DataPassCoordinator, is_sms
 from .entity import device_info
 
 # The coordinator fetches; the entity only reads
@@ -24,15 +25,25 @@ async def async_setup_entry(
     entry: DataPassConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the sensors of the mobile network, the speed and whether the volume lasts."""
+    """Add the sensors of the speed and whether the volume lasts, and of the mobile network.
+
+    With an SMS login any line reaches the page, so there is no mobile network to
+    show: its sensor is not added, and one left from the other way in is removed.
+    """
     coordinator = entry.runtime_data
-    async_add_entities(
-        [
-            DataPassMobileNetwork(coordinator),
-            DataPassSlowSpeed(coordinator),
-            DataPassRunsShort(coordinator),
-        ]
-    )
+    entities: list[BinarySensorEntity] = [
+        DataPassSlowSpeed(coordinator),
+        DataPassRunsShort(coordinator),
+    ]
+    if not is_sms(entry.data):
+        entities.insert(0, DataPassMobileNetwork(coordinator))
+    else:
+        registry = er.async_get(hass)
+        if entity_id := registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{entry.entry_id}_mobile_network"
+        ):
+            registry.async_remove(entity_id)
+    async_add_entities(entities)
 
 
 class DataPassMobileNetwork(BinarySensorEntity):
