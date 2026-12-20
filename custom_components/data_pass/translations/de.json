@@ -26,7 +26,7 @@
           "link": "Link aus der SMS"
         },
         "data_description": {
-          "link": "Beginnt mit http://datapass.de/login/?token="
+          "link": "Beginnt mit {example}"
         }
       },
       "reauth_confirm": {
@@ -36,14 +36,14 @@
           "link": "Link aus der SMS"
         },
         "data_description": {
-          "link": "Beginnt mit http://datapass.de/login/?token="
+          "link": "Beginnt mit {example}"
         }
       }
     },
     "error": {
       "cannot_connect": "pass.telekom.de war nicht erreichbar.",
       "no_data": "pass.telekom.de hat ohne Zahlen geantwortet: Die Anfrage läuft nicht über das Mobilfunknetz der SIM-Karte.",
-      "invalid_link": "Kein Login-Link gefunden. Füge den Link aus der SMS ein, er beginnt mit http://datapass.de/login/?token=.",
+      "invalid_link": "Kein Login-Link gefunden. Füge den Link aus der SMS ein, er beginnt mit {example}.",
       "login_failed": "Der Link hat keinen Login ergeben: Er gilt nur einmal und wurde schon benutzt, oder er ist abgelaufen. Schick eine neue SMS.",
       "page_changed": "pass.telekom.de hat geantwortet, aber die Zahlen ließen sich nicht lesen. Die Seite hat sich vielleicht geändert.",
       "unknown": "Unerwarteter Fehler."

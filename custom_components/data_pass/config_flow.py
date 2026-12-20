@@ -52,6 +52,8 @@ _LOGGER = logging.getLogger(__name__)
 
 TITLE = "Data Pass"
 CONF_LINK = "link"
+# How the link of the SMS starts, for the texts of the form
+_PLACEHOLDERS = {"example": "http://datapass.de/login/?token="}
 
 _LINK_SCHEMA = probatio.Schema(
     {
@@ -101,7 +103,12 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
             if data is not None:
                 return self._async_finish(data)
             errors["base"] = error
-        return self.async_show_form(step_id="sms", data_schema=_LINK_SCHEMA, errors=errors)
+        return self.async_show_form(
+            step_id="sms",
+            data_schema=_LINK_SCHEMA,
+            errors=errors,
+            description_placeholders=_PLACEHOLDERS,
+        )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """The page no longer takes the SMS login: revoked, expired or lost."""
@@ -118,7 +125,10 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
             errors["base"] = error
         return self.async_show_form(
-            step_id="reauth_confirm", data_schema=_LINK_SCHEMA, errors=errors
+            step_id="reauth_confirm",
+            data_schema=_LINK_SCHEMA,
+            errors=errors,
+            description_placeholders=_PLACEHOLDERS,
         )
 
     def _async_finish(self, data: dict[str, Any]) -> ConfigFlowResult:
