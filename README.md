@@ -340,8 +340,6 @@ It uses an installed Google Chrome, otherwise Playwright's Chromium (`.venv-pane
 .venv-panel/bin/python -I scripts/panel/check_panel.py --screenshots docs/screenshots
 ```
 
-`scripts/deploy.sh <ssh-host>` copies the working tree to a Home Assistant OS host and restarts Home Assistant, for a test installation.
-
 Releases: work on `dev`, raise `version` in `manifest.json` and add its section to the changelog. CI runs on `dev`; once it is green, push that commit to `main`. CI does not run again there: the release workflow checks that CI passed for the commit, then tags the version and publishes a GitHub release with that section.
 
 ## License
