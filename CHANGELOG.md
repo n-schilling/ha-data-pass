@@ -4,6 +4,14 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-21
+
+### Changed
+
+- The card marks the forecast as running short exactly while *Volume runs short* is on, so the card and the sensor always agree.
+- The card draws again only when one of its own entities, the language or the day changes, no longer with every state change in Home Assistant.
+- The usage noted for the forecast is written to disk only when it changed.
+
 ## [1.3.0] - 2026-12-20
 
 ### Added

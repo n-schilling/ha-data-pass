@@ -39,12 +39,5 @@ async def async_get_config_entry_diagnostics(
         if coordinator.history.kept
         else None,
         "days_noted": len(coordinator.history.days),
-        "data": {
-            "passes": [item.as_dict() for item in data.passes],
-            "download_speed": data.download_speed,
-            "billing_month": data.billing_month,
-            "used_month": data.used_month,
-        }
-        if data
-        else None,
+        "data": asdict(data) if data else None,
     }

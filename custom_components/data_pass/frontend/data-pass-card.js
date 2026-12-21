@@ -213,10 +213,32 @@
       this._render();
     }
 
+    // Home Assistant sets it on every change of any state; the card draws again only
+    // when one of its own entities, the entity registry, the language, the profile, the
+    // configuration or the day changed ("in 3 days" changes at midnight without a new state)
     set hass(hass) {
+      const before = this._hass;
       this._hass = hass;
       language = hass?.language || language;
+      const same = before && hass && ["entities", "language", "locale", "config"].every((key) => before[key] === hass[key]);
+      if (same && this._drawnDay === Math.floor(Date.now() / DAY)) {
+        const ids = Object.values(this._ids(hass));
+        if (ids.every((id) => before.states[id] === hass.states[id])) return;
+      }
       this._render();
+    }
+
+    // The integration's entities by translation key, found again only when the
+    // entity registry changed
+    _ids(hass) {
+      if (this._entities !== hass.entities) {
+        this._entities = hass.entities;
+        this._byKey = {};
+        for (const entry of Object.values(hass.entities || {})) {
+          if (entry.platform === DOMAIN && entry.translation_key) this._byKey[entry.translation_key] = entry.entity_id;
+        }
+      }
+      return this._byKey;
     }
 
     // Home Assistant sets it: "grid" in a sections view, where the card has a fixed height
@@ -264,21 +286,18 @@
     // a renamed entity or another language changes nothing
     _data() {
       const hass = this._hass;
-      const own = Object.values(hass.entities || {}).filter((entry) => entry.platform === DOMAIN);
-      const state = (key) => {
-        const entry = own.find((item) => item.translation_key === key);
-        return entry ? hass.states[entry.entity_id] : undefined;
-      };
+      const ids = this._ids(hass);
+      const state = (key) => (ids[key] ? hass.states[ids[key]] : undefined);
       const remaining = state("remaining");
       if (!remaining) return null;
-      const total = state("total");
       const end = state("period_end");
       const runsOut = state("runs_out");
       const start = state("period_start");
       const expected = state("period_usage");
+      // The last day the volume lasts all day, as a date (YYYY-MM-DD)
+      const lastsUntil = runsOut && /^\d{4}-\d{2}-\d{2}$/.test(runsOut.state) ? runsOut.state : null;
       return {
         remaining,
-        total,
         month: state("used_month"),
         speed: state("download_speed"),
         // The forecast: a usual day's usage with outliers capped (the integration's estimate)
@@ -287,10 +306,11 @@
         start: start && !Number.isNaN(Date.parse(start.state)) ? start.state : null,
         // What the period had used at the end of each day, for the chart
         days: Array.isArray(expected?.attributes.usage_by_day) ? expected.attributes.usage_by_day : [],
-        // The last day the volume lasts all day, as a date (YYYY-MM-DD)
-        lastsUntil: runsOut && /^\d{4}-\d{2}-\d{2}$/.test(runsOut.state) ? runsOut.state : null,
+        lastsUntil,
+        // Whether the volume does not last until the period ends: the integration's own sensor
+        short: Boolean(lastsUntil) && state("runs_short")?.state === "on",
         left: number(remaining),
-        whole: number(total),
+        whole: number(state("total")),
         end: end && !Number.isNaN(Date.parse(end.state)) ? end.state : null,
         passes: Array.isArray(remaining.attributes.passes) ? remaining.attributes.passes : [],
       };
@@ -301,7 +321,7 @@
       const data = this._data();
       const fixed = this._layout === "grid";
       // The day is part of the key: "in 3 days" changes at midnight without a new state
-      const day = Math.floor(Date.now() / DAY);
+      const day = (this._drawnDay = Math.floor(Date.now() / DAY));
       const key = JSON.stringify([data, this._config, this._hass.language, fixed, this.clientWidth, this.clientHeight, day]);
       if (key === this._key) return;
       this._key = key;
@@ -365,11 +385,6 @@
       return this._day(Date.now());
     }
 
-    // Whether the volume does not last until the period's last day
-    _short(data) {
-      return Boolean(data.lastsUntil && data.end && data.lastsUntil < this._day(data.end));
-    }
-
     // A date as the user's profile writes it, in Home Assistant's time zone unless
     // the profile asks for the browser's; a day without a time in UTC, where it is noon
     _date(value, timeZone) {
@@ -404,7 +419,7 @@
       }
       points.push([now, used]);
       const projected = data.projected;
-      const short = this._short(data);
+      const short = data.short;
       const width = Math.max(200, this.clientWidth - 32);
       const height = 130;
       const top = 16;
@@ -483,7 +498,7 @@
       }
       if (c.show_forecast && known && !empty && data.rate !== null && data.end) {
         const rate = `≈ ${this._volume(data.rate)}`;
-        if (this._short(data)) {
+        if (data.short) {
           const text = data.lastsUntil < this._today()
             ? fill(t.forecastToday, { rate })
             : fill(t.forecastShort, { rate, date: this._date(`${data.lastsUntil}T12:00:00Z`, "UTC") });

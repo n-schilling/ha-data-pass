@@ -16,7 +16,7 @@ without that the day would jump back and forth at a day's boundary.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 from statistics import median
@@ -111,10 +111,10 @@ def estimate(days: dict[str, dict[str, Any]], data: DataPassData, now: datetime)
     usage = daily_usage(days, today)
     own = robust_rate(usage, today)
     average = None
-    if data.period_start and data.total is not None and data.remaining is not None:
+    if data.period_start and data.used is not None:
         elapsed = (now - data.period_start).total_seconds() / 86400
         if elapsed >= 1:
-            average = max(0.0, data.total - data.remaining) / elapsed
+            average = data.used / elapsed
     count = len({day for day, _ in usage if (today - day).days <= WINDOW_DAYS})
     if own is not None and average is not None:
         weight = min(count, FULL_WEIGHT_DAYS) / FULL_WEIGHT_DAYS
@@ -129,9 +129,9 @@ def estimate(days: dict[str, dict[str, Any]], data: DataPassData, now: datetime)
     if data.remaining is not None and data.remaining > 0 and rate > 0.001:
         runs_out = now + timedelta(days=data.remaining / rate)
     period_usage = None
-    if data.period_end and data.total is not None and data.remaining is not None:
+    if data.period_end and data.used is not None:
         rest = max(0.0, (data.period_end - now).total_seconds() / 86400)
-        period_usage = round(max(0.0, data.total - data.remaining) + rate * rest, 2)
+        period_usage = round(data.used + rate * rest, 2)
     return Forecast(rate=round(rate, 3), runs_out=runs_out, days=count, period_usage=period_usage)
 
 
@@ -146,21 +146,15 @@ def forecast_slot(interval: str, now: datetime) -> str:
 
 
 def _dump(forecast: Forecast) -> dict[str, Any]:
-    return {
-        "rate": forecast.rate,
-        "runs_out": forecast.runs_out.isoformat() if forecast.runs_out else None,
-        "days": forecast.days,
-        "period_usage": forecast.period_usage,
-    }
+    stored = asdict(forecast)
+    stored["runs_out"] = forecast.runs_out.isoformat() if forecast.runs_out else None
+    return stored
 
 
 def _load(stored: dict[str, Any]) -> Forecast:
     runs_out = stored.get("runs_out")
     return Forecast(
-        rate=float(stored["rate"]),
-        runs_out=datetime.fromisoformat(runs_out) if runs_out else None,
-        days=int(stored["days"]),
-        period_usage=stored.get("period_usage"),
+        **{**stored, "runs_out": datetime.fromisoformat(runs_out) if runs_out else None}
     )
 
 
@@ -194,15 +188,14 @@ class UsageHistory:
         the same period, no volume added, not newly used up."""
         if self.kept is None:
             return False
-        end = data.period_end.isoformat() if data.period_end else None
         before = self.kept.get("remaining")
-        if self.kept.get("end") != end or data.remaining is None or before is None:
+        if self.kept.get("end") != data.period_key or data.remaining is None or before is None:
             return False
         return before >= data.remaining and not data.remaining <= 0 < before
 
     def period(self, data: DataPassData) -> list[dict[str, Any]]:
         """What the current period had used at the end of each day noted, oldest first."""
-        end = data.period_end.isoformat() if data.period_end else None
+        end = data.period_key
         return [
             {"date": key, "used": value["used"]}
             for key, value in sorted(self.days.items())
@@ -216,16 +209,15 @@ class UsageHistory:
         _continues), else the one shown before; a new
         moment of running out within HYSTERESIS of the one shown keeps that one.
         """
-        if data.total is not None and data.remaining is not None:
+        if data.used is not None:
             today = dt_util.as_local(now).date()
-            end = data.period_end.isoformat() if data.period_end else None
-            self.days[today.isoformat()] = {
-                "used": round(max(0.0, data.total - data.remaining), 3),
-                "end": end,
-            }
+            noted = {"used": round(data.used, 3), "end": data.period_key}
             oldest = (today - timedelta(days=KEEP_DAYS)).isoformat()
-            self.days = {key: value for key, value in self.days.items() if key >= oldest}
-            self._save()
+            days = {key: value for key, value in self.days.items() if key >= oldest}
+            days[today.isoformat()] = noted
+            if days != self.days:
+                self.days = days
+                self._save()
         slot = forecast_slot(interval, now)
         shown = self.shown
         continues = self._continues(data)
@@ -241,13 +233,15 @@ class UsageHistory:
             and abs(forecast.runs_out - shown.runs_out) <= HYSTERESIS
         ):
             forecast = replace(forecast, runs_out=shown.runs_out)
-        self.kept = {
+        kept = {
             "slot": slot,
-            "end": data.period_end.isoformat() if data.period_end else None,
+            "end": data.period_key,
             "remaining": data.remaining,
             "forecast": _dump(forecast) if forecast else None,
         }
-        self._save()
+        if kept != self.kept:
+            self.kept = kept
+            self._save()
         return forecast
 
     def _save(self) -> None:

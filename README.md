@@ -98,7 +98,7 @@ Every part can be switched on or off, in the card's editor or in YAML:
 | `size` | `auto` | `auto`, `small`, `medium` or `large` |
 | `show_bar` | on | a bar of what is left |
 | `show_period` | on | when new data comes |
-| `show_forecast` | on | the usage of a usual day and whether it lasts: until when, marked, if it runs out before the period ends; otherwise about how much of the volume the period will have used by its end |
+| `show_forecast` | on | the usage of a usual day and whether it lasts: until when, marked, while *Volume runs short* is on; otherwise about how much of the volume the period will have used by its end |
 | `show_chart` | on | the period as a chart: the volume as a red line, what was used so far as a solid line and what the forecast expects up to the period's end as a dashed one, marked where it reaches the volume |
 | `show_passes` | on | each booked pass beside the tariff's volume |
 | `show_month` | off | what the calendar month used (not the period: needs explaining) |

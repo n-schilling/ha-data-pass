@@ -27,7 +27,6 @@ from .api import (
     DataPassError,
     DataPassLoginError,
     DataPassNoDataError,
-    DataPassPageChangedError,
 )
 from .const import (
     CONF_ADDRESS,
@@ -48,7 +47,6 @@ from .const import (
     ISSUES,
     LOGIN_RENEW_DAYS,
     METHOD_SMS,
-    scan_interval,
     signal_reach,
 )
 from .forecast import Forecast, UsageHistory
@@ -59,11 +57,9 @@ _LOGGER = logging.getLogger(__name__)
 # outside the coordinator: a setup that fails is retried with a new one
 DATA_PROBLEMS: HassKey[dict[str, tuple[str | None, int]]] = HassKey(f"{DOMAIN}_problems")
 
-# The kind of problem each error counts as; a page that cannot be reached counts as none
-_PROBLEMS: dict[type[DataPassError], str] = {
-    DataPassNoDataError: ISSUE_NO_DATA,
-    DataPassPageChangedError: ISSUE_PAGE_CHANGED,
-}
+# The errors that count as a problem of the page, by their key; a page that cannot be
+# reached counts as none
+_PROBLEMS = (ISSUE_NO_DATA, ISSUE_PAGE_CHANGED)
 
 
 def is_sms(data: Mapping[str, Any]) -> bool:
@@ -129,8 +125,8 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=scan_interval(
-                entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            update_interval=timedelta(
+                minutes=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
             ),
             always_update=True,
         )
@@ -160,14 +156,9 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
                 else not isinstance(err, DataPassNoDataError)
             )
             self._count_problem(err)
-            key = {
-                DataPassConnectionError: "cannot_connect",
-                DataPassNoDataError: "no_data",
-                DataPassPageChangedError: "page_changed",
-            }.get(type(err), "cannot_connect")
             raise UpdateFailed(
                 translation_domain=DOMAIN,
-                translation_key=key,
+                translation_key=err.key,
                 translation_placeholders={"error": str(err)},
             ) from err
         self._reach(True)
@@ -220,7 +211,7 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
         another address than the last fetch with figures reached gets its own
         repair: a route by address then has to follow the new one.
         """
-        problem = _PROBLEMS.get(type(err))
+        problem = err.key if err.key in _PROBLEMS else None
         problems = self.hass.data.setdefault(DATA_PROBLEMS, {})
         last, count = problems.get(self.config_entry.entry_id, (None, 0))
         count = count + 1 if problem == last else 1

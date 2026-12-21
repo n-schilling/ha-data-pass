@@ -21,7 +21,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .api import DataPassData
 from .const import CONF_METHOD, METHOD_ROUTE, METHOD_SMS
 from .coordinator import DataPassConfigEntry, DataPassCoordinator, is_sms, login_expires
-from .entity import device_info, remove_entity
+from .entity import DataPassEntity, remove_entity
 from .forecast import Forecast
 
 # The coordinator fetches; the entities only read
@@ -30,17 +30,19 @@ PARALLEL_UPDATES = 0
 
 @dataclass(frozen=True, kw_only=True)
 class DataPassSensorDescription(SensorEntityDescription):
-    """A sensor and how it reads its value from a fetch, or from the forecast."""
+    """A sensor and how it reads its value from a fetch, or from the forecast, and its
+    attributes from the coordinator; those in unrecorded are for the card alone."""
 
     value: Callable[[DataPassData], float | str | datetime | None] | None = None
     forecast: Callable[[Forecast], float | date | None] | None = None
-    attributes: Callable[[DataPassData], dict[str, Any]] | None = None
+    attributes: Callable[[DataPassCoordinator], dict[str, Any]] | None = None
+    unrecorded: frozenset[str] = frozenset()
 
 
 def _volume(
     key: str,
     value: Callable[[DataPassData], float | None],
-    attributes: Callable[[DataPassData], dict[str, Any]] | None = None,
+    attributes: Callable[[DataPassCoordinator], dict[str, Any]] | None = None,
     precision: int | None = 2,
 ) -> DataPassSensorDescription:
     return DataPassSensorDescription(
@@ -59,7 +61,7 @@ SENSORS: tuple[DataPassSensorDescription, ...] = (
     _volume(
         "remaining",
         lambda data: data.remaining,
-        lambda data: {"passes": [item.as_dict() for item in data.passes]},
+        lambda coordinator: {"passes": [item.as_dict() for item in coordinator.data.passes]},
     ),
     # A tariff's volume is a round figure: shown as the page writes it
     _volume("total", lambda data: data.total, precision=None),
@@ -94,6 +96,10 @@ SENSORS: tuple[DataPassSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
         forecast=lambda forecast: forecast.rate,
+        # The days counted
+        attributes=lambda coordinator: {
+            "days": coordinator.forecast.days if coordinator.forecast else 0
+        },
     ),
     DataPassSensorDescription(
         key="period_usage",
@@ -103,6 +109,12 @@ SENSORS: tuple[DataPassSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfInformation.GIGABYTES,
         suggested_display_precision=1,
         forecast=lambda forecast: forecast.period_usage,
+        # What the period used by each day, for the card's chart: the recorder keeps
+        # the figures themselves
+        attributes=lambda coordinator: {
+            "usage_by_day": coordinator.history.period(coordinator.data)
+        },
+        unrecorded=frozenset({"usage_by_day"}),
     ),
     DataPassSensorDescription(
         key="runs_out",
@@ -134,21 +146,17 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class _EntryEntity(SensorEntity):
+class _EntryEntity(DataPassEntity, SensorEntity):
     """A diagnostic sensor that reads the entry, not a fetch: available also while
     the page does not answer or no longer takes the login. The entry reloads when it
     changes, so the state is written once."""
 
-    _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: DataPassCoordinator, key: str) -> None:
         self.coordinator = coordinator
-        entry_id = coordinator.config_entry.entry_id
-        self._attr_translation_key = key
-        self._attr_unique_id = f"{entry_id}_{key}"
-        self._attr_device_info = device_info(entry_id)
+        self._identify(coordinator.config_entry.entry_id, key)
 
 
 class DataPassAccess(_EntryEntity):
@@ -180,10 +188,9 @@ class DataPassLoginExpires(_EntryEntity):
         return login_expires(self.coordinator.config_entry.data)
 
 
-class DataPassSensor(CoordinatorEntity[DataPassCoordinator], SensorEntity):
+class DataPassSensor(DataPassEntity, CoordinatorEntity[DataPassCoordinator], SensorEntity):
     """One figure of the page. Unavailable while the last fetch failed."""
 
-    _attr_has_entity_name = True
     entity_description: DataPassSensorDescription
 
     def __init__(
@@ -191,12 +198,8 @@ class DataPassSensor(CoordinatorEntity[DataPassCoordinator], SensorEntity):
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
-        # The days are for the card: the recorder keeps the figures themselves
-        if description.key == "period_usage":
-            self._unrecorded_attributes = frozenset({"usage_by_day"})
-        entry_id = coordinator.config_entry.entry_id
-        self._attr_unique_id = f"{entry_id}_{description.key}"
-        self._attr_device_info = device_info(entry_id)
+        self._unrecorded_attributes = description.unrecorded
+        self._identify(coordinator.config_entry.entry_id, description.key)
 
     @property
     def native_value(self) -> float | str | date | datetime | None:
@@ -211,13 +214,7 @@ class DataPassSensor(CoordinatorEntity[DataPassCoordinator], SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """The passes on the sensor of what is left; the days counted on the usage per day;
-        what the period used by each day on its forecast, for the card's chart."""
-        if self.entity_description.key == "daily_usage":
-            forecast = self.coordinator.forecast
-            return {"days": forecast.days if forecast else 0}
-        if self.entity_description.key == "period_usage":
-            return {"usage_by_day": self.coordinator.history.period(self.coordinator.data)}
+        """What the description adds beside the value."""
         if self.entity_description.attributes is None:
             return None
-        return self.entity_description.attributes(self.coordinator.data)
+        return self.entity_description.attributes(self.coordinator)

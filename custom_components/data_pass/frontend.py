@@ -21,7 +21,8 @@ from homeassistant.components.lovelace.resources import ResourceStorageCollectio
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util.hass_dict import HassKey
 
-DOMAIN = "data_pass"
+from .const import DOMAIN
+
 CARD_FILENAME = "data-pass-card.js"
 FRONTEND_URL_BASE = f"/{DOMAIN}_frontend"
 CARD_PATH = f"{FRONTEND_URL_BASE}/{CARD_FILENAME}"

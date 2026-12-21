@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "data_pass"
@@ -52,8 +51,3 @@ ISSUE_LOGIN_EXPIRING: Final = "login_expiring"
 def signal_reach(entry_id: str) -> str:
     """The signal of a fetch: which address it reached and whether over the mobile network."""
     return f"{DOMAIN}_reach_{entry_id}"
-
-
-def scan_interval(minutes: int) -> timedelta:
-    """The interval of the coordinator."""
-    return timedelta(minutes=minutes)

@@ -7,7 +7,7 @@ the headers its fetches send later, and keeps the token in the entry.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import logging
 from typing import Any
 
@@ -22,16 +22,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .api import (
-    HEADERS,
-    DataPassConnectionError,
-    DataPassLoginError,
-    DataPassNoDataError,
-    DataPassPageChangedError,
-    async_login,
-    login_link,
-    token_expiry,
-)
+from .api import HEADERS, DataPassError, async_login, login_link, token_expiry
 from .const import (
     CONF_EXPECTED_SPEED,
     CONF_EXPIRES,
@@ -58,6 +49,8 @@ CONF_LINK = "link"
 # How the link of the SMS starts, for the texts of the form
 _PLACEHOLDERS = {"example": "http://datapass.de/login/?token="}
 
+_MENU = [METHOD_ROUTE, METHOD_SMS]
+
 _LINK_SCHEMA = probatio.Schema(
     {
         probatio.Required(CONF_LINK): selector.TextSelector(
@@ -80,13 +73,13 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose the way to the page."""
-        return self.async_show_menu(step_id="user", menu_options=[METHOD_ROUTE, METHOD_SMS])
+        return self.async_show_menu(step_id="user", menu_options=_MENU)
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose the way to the page anew; the entities stay."""
-        return self.async_show_menu(step_id="reconfigure", menu_options=[METHOD_ROUTE, METHOD_SMS])
+        return self.async_show_menu(step_id="reconfigure", menu_options=_MENU)
 
     async def async_step_route(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Over the mobile network: fetch the page once; go on only when it shows figures."""
@@ -100,18 +93,7 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_sms(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """With an SMS login: take the link, open it, test the page with its token."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            data, error = await self._async_sms_login(user_input[CONF_LINK])
-            if data is not None:
-                return self._async_finish(data)
-            errors["base"] = error
-        return self.async_show_form(
-            step_id="sms",
-            data_schema=_LINK_SCHEMA,
-            errors=errors,
-            description_placeholders=_PLACEHOLDERS,
-        )
+        return await self._async_link_form("sms", user_input, self._async_finish)
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """The page no longer takes the SMS login: revoked, expired or lost."""
@@ -121,14 +103,27 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Take the link of a new SMS and keep its token."""
+        return await self._async_link_form(
+            "reauth_confirm",
+            user_input,
+            lambda data: self.async_update_reload_and_abort(self._get_reauth_entry(), data=data),
+        )
+
+    async def _async_link_form(
+        self,
+        step_id: str,
+        user_input: dict[str, Any] | None,
+        finish: Callable[[dict[str, Any]], ConfigFlowResult],
+    ) -> ConfigFlowResult:
+        """The form for the link of an SMS; finish takes the entry data of a login that works."""
         errors: dict[str, str] = {}
         if user_input is not None:
             data, error = await self._async_sms_login(user_input[CONF_LINK])
             if data is not None:
-                return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
+                return finish(data)
             errors["base"] = error
         return self.async_show_form(
-            step_id="reauth_confirm",
+            step_id=step_id,
             data_schema=_LINK_SCHEMA,
             errors=errors,
             description_placeholders=_PLACEHOLDERS,
@@ -146,10 +141,8 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
             return None, "invalid_link"
         try:
             token = await async_login(async_login_session(self.hass), link, HEADERS)
-        except DataPassConnectionError:
-            return None, "cannot_connect"
-        except DataPassLoginError:
-            return None, "login_failed"
+        except DataPassError as err:
+            return None, err.key
         except Exception:
             _LOGGER.exception("Unexpected error while opening the login link")
             return None, "unknown"
@@ -168,14 +161,8 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
         """The error key of a test fetch, None when the figures were read."""
         try:
             await async_client(self.hass, data).async_fetch()
-        except DataPassConnectionError:
-            return "cannot_connect"
-        except DataPassLoginError:
-            return "login_failed"
-        except DataPassNoDataError:
-            return "no_data"
-        except DataPassPageChangedError:
-            return "page_changed"
+        except DataPassError as err:
+            return err.key
         except Exception:
             _LOGGER.exception("Unexpected error while testing the page")
             return "unknown"

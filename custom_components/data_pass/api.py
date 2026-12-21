@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 import json
 import re
@@ -54,7 +54,12 @@ _MILLIS = re.compile(r"\b(\d{12,})\b")
 
 
 class DataPassError(Exception):
-    """The figures could not be read."""
+    """The figures could not be read.
+
+    key names the error in the texts of the flow and of a failed fetch.
+    """
+
+    key = "cannot_connect"
 
 
 class DataPassConnectionError(DataPassError):
@@ -64,13 +69,19 @@ class DataPassConnectionError(DataPassError):
 class DataPassNoDataError(DataPassError):
     """The page answered without figures: the request did not go over the SIM card."""
 
+    key = "no_data"
+
 
 class DataPassLoginError(DataPassError):
     """The SMS login is missing, used already, revoked or expired."""
 
+    key = "login_failed"
+
 
 class DataPassPageChangedError(DataPassError):
     """The page answered as the data page, but its figures are not where they were."""
+
+    key = "page_changed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +135,13 @@ class DataPassData:
         return round(sum(counted), 3) if counted else None
 
     @property
+    def used(self) -> float | None:
+        """What the passes with a volume have used so far: Total - Remaining."""
+        if self.total is None or self.remaining is None:
+            return None
+        return max(0.0, self.total - self.remaining)
+
+    @property
     def period_start(self) -> datetime | None:
         """Start of the tariff's period: the first pass is the tariff's own volume."""
         return self.passes[0].start if self.passes else None
@@ -132,6 +150,11 @@ class DataPassData:
     def period_end(self) -> datetime | None:
         """End of the tariff's period."""
         return self.passes[0].end if self.passes else None
+
+    @property
+    def period_key(self) -> str | None:
+        """The period as the forecast keeps it: its end, as text."""
+        return self.period_end.isoformat() if self.period_end else None
 
     @property
     def speed(self) -> float | None:
@@ -364,9 +387,4 @@ class DataPassClient:
             if self._token:
                 raise DataPassLoginError("the page showed no figures for the login") from err
             raise
-        return DataPassData(
-            passes=home.passes,
-            download_speed=home.download_speed,
-            billing_month=home.billing_month,
-            used_month=used,
-        )
+        return replace(home, used_month=used)
