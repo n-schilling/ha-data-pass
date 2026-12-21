@@ -5,6 +5,9 @@
     "frontend",
     "lovelace"
   ],
+  "categories": [
+    "computers_network.monitoring"
+  ],
   "codeowners": [
     "@n-schilling"
   ],
