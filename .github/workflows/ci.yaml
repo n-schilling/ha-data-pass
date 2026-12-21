@@ -94,5 +94,5 @@ jobs:
       - name: Strict typing
         run: mypy custom_components
       - name: Test
-        # Silver of the quality scale asks for more than 95 %
-        run: pytest -v --cov=custom_components.data_pass --cov-report=term-missing --cov-fail-under=95
+        # The coverage reached, rounded down; raised with it, never lowered
+        run: pytest -v --cov=custom_components.data_pass --cov-report=term-missing --cov-fail-under=100

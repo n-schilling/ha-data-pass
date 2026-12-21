@@ -72,7 +72,7 @@ run "Translations match strings.json" \
     diff custom_components/data_pass/strings.json custom_components/data_pass/translations/en.json
 run "Strict typing" "$MYPY" custom_components
 run "Tests" "$PYTEST" -q \
-    --cov=custom_components.data_pass --cov-report=term-missing:skip-covered --cov-fail-under=95
+    --cov=custom_components.data_pass --cov-report=term-missing:skip-covered --cov-fail-under=100
 
 no_hassfest=false
 no_page=false
