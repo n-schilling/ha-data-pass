@@ -4,6 +4,16 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-21
+
+### Added
+
+- *Budget per day*: what each day may use from now on so the volume lasts the period. While the volume does not last, the card adds it to the forecast's warning (option `show_budget`).
+- *Page updated*: when the page last counted, so the age of the figures shows. The card can show it in its large size (option `show_updated`, off by default).
+- *Changes*, an event entity: fires for a new period, a pass booked or ended and the volume used up, also for a change while Home Assistant was off.
+- *Throttled*: on while mobile internet is slow, without an option. The card says "Throttled".
+- *Used last period*: what the period before used, for comparing periods.
+
 ## [1.3.1] - 2026-12-21
 
 ### Changed

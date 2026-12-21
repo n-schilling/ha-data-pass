@@ -101,6 +101,14 @@
             "name": "Lasts until"
           }
         }
+      },
+      "throttled": {
+        "name": "Throttled",
+        "state_attributes": {
+          "speed": {
+            "name": "Speed"
+          }
+        }
       }
     },
     "sensor": {
@@ -158,6 +166,51 @@
       },
       "login_expires": {
         "name": "Login valid until"
+      },
+      "daily_budget": {
+        "name": "Budget per day"
+      },
+      "last_period_usage": {
+        "name": "Used last period",
+        "state_attributes": {
+          "start": {
+            "name": "Start"
+          },
+          "end": {
+            "name": "End"
+          }
+        }
+      },
+      "page_updated": {
+        "name": "Page updated"
+      }
+    },
+    "event": {
+      "changes": {
+        "name": "Changes",
+        "state_attributes": {
+          "event_type": {
+            "name": "Change",
+            "state": {
+              "new_period": "New period",
+              "pass_added": "Pass booked",
+              "pass_ended": "Pass ended",
+              "used_up": "Volume used up"
+            }
+          },
+          "name": {
+            "name": "Pass"
+          },
+          "total": {
+            "name": "Volume"
+          },
+          "start": {
+            "name": "Start"
+          },
+          "end": {
+            "name": "End"
+          }
+        }
       }
     }
   },

@@ -33,6 +33,7 @@ async def async_setup_entry(
     entities: list[BinarySensorEntity] = [
         DataPassSlowSpeed(coordinator),
         DataPassRunsShort(coordinator),
+        DataPassThrottled(coordinator),
     ]
     if not is_sms(entry.data):
         entities.insert(0, DataPassMobileNetwork(coordinator))
@@ -145,3 +146,27 @@ class DataPassRunsShort(DataPassEntity, CoordinatorEntity[DataPassCoordinator], 
         if forecast and forecast.period_usage is not None and data.total is not None:
             shortfall = round(max(0.0, forecast.period_usage - data.total), 2)
         return {"shortfall": shortfall, "lasts_until": forecast.lasts_until if forecast else None}
+
+
+class DataPassThrottled(DataPassEntity, CoordinatorEntity[DataPassCoordinator], BinarySensorEntity):
+    """A problem while mobile internet is slow: the volume is used up, or the page names
+    a throttled speed (below 1 Mbit/s). Needs no option.
+
+    Unknown when the page names neither; unavailable while the last fetch failed.
+    """
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, coordinator: DataPassCoordinator) -> None:
+        super().__init__(coordinator)
+        self._identify(coordinator.config_entry.entry_id, "throttled")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Mobile internet is slow."""
+        return self.coordinator.data.throttled
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The speed the page names, in Mbit/s."""
+        return {"speed": self.coordinator.data.speed}

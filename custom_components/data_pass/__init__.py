@@ -11,7 +11,7 @@ from .coordinator import DATA_PROBLEMS, DataPassConfigEntry, DataPassCoordinator
 from .forecast import UsageHistory
 from .frontend import async_register_card, async_remove_card_resource, async_unload_card
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.EVENT, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DataPassConfigEntry) -> bool:

@@ -138,6 +138,8 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
         # The days noted for the forecast, and the forecast of the last fetch with figures
         self.history = UsageHistory(hass, entry.entry_id)
         self.forecast: Forecast | None = None
+        # What the last fetch found changed, until the event entity has fired it
+        self.changes: list[tuple[str, dict[str, Any]]] = []
 
     async def _async_update_data(self) -> DataPassData:
         self._check_login_expiry()
@@ -162,6 +164,7 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
                 translation_placeholders={"error": str(err)},
             ) from err
         self._reach(True)
+        self.changes = self.history.observe(data)
         self.forecast = self.history.note(
             data,
             dt_util.utcnow(),

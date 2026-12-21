@@ -31,6 +31,9 @@
       forecastShort: "At {rate} a day it lasts until {date}",
       forecastToday: "At {rate} a day it runs out today",
       forecastEnough: "Enough at {rate} a day; about {projected} of {total} by the end",
+      budget: "{text}; {budget} a day would last",
+      throttled: "Throttled",
+      updated: "Page updated: {time}",
       chartVolume: "Volume {volume}",
       chartUsed: "Used {volume}",
       chartExpected: "Expected by the end {volume}",
@@ -47,10 +50,12 @@
       show_bar: "Bar of what is left",
       show_period: "When new data comes",
       show_forecast: "Forecast",
+      show_budget: "Budget per day",
       show_chart: "Chart",
       show_passes: "Booked passes",
       show_month: "Used this month",
       show_speed: "Speed",
+      show_updated: "When the page counted",
     },
     de: {
       name: "Mobile Daten",
@@ -70,6 +75,9 @@
       forecastShort: "Bei {rate} pro Tag reicht es bis {date}",
       forecastToday: "Bei {rate} pro Tag ist es heute aufgebraucht",
       forecastEnough: "Reicht bei {rate} pro Tag; bis zum Ende etwa {projected} von {total}",
+      budget: "{text}; mit {budget} pro Tag reicht es",
+      throttled: "Gedrosselt",
+      updated: "Stand der Seite: {time}",
       chartVolume: "Volumen {volume}",
       chartUsed: "Verbraucht {volume}",
       chartExpected: "Erwartet bis zum Ende {volume}",
@@ -86,10 +94,12 @@
       show_bar: "Balken mit dem Rest",
       show_period: "Wann neues Datenvolumen kommt",
       show_forecast: "Prognose",
+      show_budget: "Budget pro Tag",
       show_chart: "Diagramm",
       show_passes: "Gebuchte Pässe",
       show_month: "Diesen Monat verbraucht",
       show_speed: "Geschwindigkeit",
+      show_updated: "Stand der Seite",
     },
   };
 
@@ -99,12 +109,14 @@
     show_bar: true,
     show_period: true,
     show_forecast: true,
+    show_budget: true,
     show_chart: true,
     show_passes: true,
     show_month: false,
     show_speed: false,
+    show_updated: false,
   };
-  const PARTS = ["show_bar", "show_period", "show_forecast", "show_chart", "show_passes", "show_month", "show_speed"];
+  const PARTS = ["show_bar", "show_period", "show_forecast", "show_budget", "show_chart", "show_passes", "show_month", "show_speed", "show_updated"];
   // Below this share of the volume the card asks for attention
   const LOW = 0.1;
   const DAY = 86400000;
@@ -307,6 +319,11 @@
         // What the period had used at the end of each day, for the chart
         days: Array.isArray(expected?.attributes.usage_by_day) ? expected.attributes.usage_by_day : [],
         lastsUntil,
+        // What each day may use from now on so the volume lasts the period
+        budget: number(state("daily_budget")),
+        // Slow mobile internet: used up or a throttled speed, the integration's own sensor
+        throttled: state("throttled")?.state === "on",
+        updated: state("page_updated"),
         // Whether the volume does not last until the period ends: the integration's own sensor
         short: Boolean(lastsUntil) && state("runs_short")?.state === "on",
         left: number(remaining),
@@ -485,8 +502,10 @@
       else if (empty) figure = data.end ? fill(t.empty, { date: this._date(data.end) }) : t.emptyShort;
       // The tariff's volume as a plain number: Home Assistant would pad it with decimals
       else figure = fill(t.left, { left: state(data.remaining), total: this._volume(data.whole) });
+      // Throttled says more than almost used up; used up says it in the headline already
+      const pill = empty ? "" : data.throttled ? t.throttled : low ? t.low : "";
       let html = `<div class="head"><ha-icon icon="mdi:signal-cellular-3"></ha-icon><div class="title">${esc(title)}</div>` +
-        (low && !empty ? `<span class="pill">${esc(t.low)}</span>` : "") + `</div>`;
+        (pill ? `<span class="pill">${esc(pill)}</span>` : "") + `</div>`;
       html += `<div class="main" data-entity="${entity}"><div class="figure${low ? " low" : ""}">${esc(figure)}</div>`;
       if (c.show_bar && known) {
         html += `<div class="bar"><span class="${low ? "low" : ""}" style="width: ${(share * 100).toFixed(1)}%"></span></div>`;
@@ -499,9 +518,13 @@
       if (c.show_forecast && known && !empty && data.rate !== null && data.end) {
         const rate = `≈ ${this._volume(data.rate)}`;
         if (data.short) {
-          const text = data.lastsUntil < this._today()
+          let text = data.lastsUntil < this._today()
             ? fill(t.forecastToday, { rate })
             : fill(t.forecastShort, { rate, date: this._date(`${data.lastsUntil}T12:00:00Z`, "UTC") });
+          // What a day may use so the volume lasts the period: needed only while it does not
+          if (c.show_budget && data.budget !== null && data.lastsUntil >= this._today()) {
+            text = fill(t.budget, { text, budget: `≈\u00a0${this._volume(data.budget)}` });
+          }
           html += `<div class="info low">${esc(text)}</div>`;
         } else if (data.projected !== null) {
           // What the period will have used, against the tariff's volume: room for a smaller tariff
@@ -525,6 +548,9 @@
       }
       if (c.show_speed && data.speed && !["unknown", "unavailable"].includes(data.speed.state)) {
         html += `<div class="info">${esc(fill(t.speed, { speed: data.speed.state }))}</div>`;
+      }
+      if (c.show_updated && data.updated && !["unknown", "unavailable"].includes(data.updated.state)) {
+        html += `<div class="info">${esc(fill(t.updated, { time: state(data.updated) }))}</div>`;
       }
       return html;
     }

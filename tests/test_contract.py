@@ -28,6 +28,9 @@ SENSORS = {
     "period_usage": ("sensor.data_pass_expected_by_period_end", "data_size", "GB"),
     "access": ("sensor.data_pass_access", "enum", None),
     "login_expires": ("sensor.data_pass_login_valid_until", "timestamp", None),
+    "daily_budget": ("sensor.data_pass_budget_per_day", None, "GB/d"),
+    "last_period_usage": ("sensor.data_pass_used_last_period", "data_size", "GB"),
+    "page_updated": ("sensor.data_pass_page_updated", "timestamp", None),
 }
 BINARY_SENSORS = {
     "mobile_network": ("binary_sensor.data_pass_reached_over_mobile_network", "connectivity", None),
@@ -37,8 +40,11 @@ BINARY_SENSORS = {
         "problem",
         None,
     ),
+    "throttled": ("binary_sensor.data_pass_throttled", "problem", None),
 }
-ENTITIES = {**SENSORS, **BINARY_SENSORS}
+EVENTS = {"changes": ("event.data_pass_changes", None, None)}
+EVENT_TYPES = {"new_period", "pass_added", "pass_ended", "used_up"}
+ENTITIES = {**SENSORS, **BINARY_SENSORS, **EVENTS}
 PASS_KEYS = {"name", "status", "remaining", "total", "unlimited", "start", "end"}
 
 
@@ -92,6 +98,9 @@ def test_translations_complete() -> None:
     assert keys(english) == keys(german)
     assert set(english["entity"]["sensor"]) == set(SENSORS)
     assert set(english["entity"]["binary_sensor"]) == set(BINARY_SENSORS)
+    assert set(english["entity"]["event"]) == set(EVENTS)
+    event_types = english["entity"]["event"]["changes"]["state_attributes"]["event_type"]["state"]
+    assert set(event_types) == EVENT_TYPES
     assert set(english["issues"]) == {
         "no_data",
         "page_changed",
@@ -101,3 +110,11 @@ def test_translations_complete() -> None:
     icons = json.loads((COMPONENT / "icons.json").read_text(encoding="utf-8"))
     assert set(icons["entity"]["sensor"]) == set(SENSORS)
     assert set(icons["entity"]["binary_sensor"]) == set(BINARY_SENSORS)
+    assert set(icons["entity"]["event"]) == set(EVENTS)
+
+
+async def test_event_types(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """The changes entity names every kind of change it fires."""
+    state = hass.states.get("event.data_pass_changes")
+    assert state is not None
+    assert set(state.attributes["event_types"]) == EVENT_TYPES

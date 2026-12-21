@@ -17,12 +17,13 @@ from homeassistant.const import EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .api import DataPassData
 from .const import CONF_METHOD, METHOD_ROUTE, METHOD_SMS
 from .coordinator import DataPassConfigEntry, DataPassCoordinator, is_sms, login_expires
 from .entity import DataPassEntity, remove_entity
-from .forecast import Forecast
+from .forecast import Forecast, daily_budget
 
 # The coordinator fetches; the entities only read
 PARALLEL_UPDATES = 0
@@ -34,9 +35,15 @@ class DataPassSensorDescription(SensorEntityDescription):
     attributes from the coordinator; those in unrecorded are for the card alone."""
 
     value: Callable[[DataPassData], float | str | datetime | None] | None = None
+    derived: Callable[[DataPassCoordinator], float | None] | None = None
     forecast: Callable[[Forecast], float | date | None] | None = None
     attributes: Callable[[DataPassCoordinator], dict[str, Any]] | None = None
     unrecorded: frozenset[str] = frozenset()
+
+
+def _last_period(coordinator: DataPassCoordinator) -> dict[str, Any]:
+    """What the period before used and when it ran; empty while unknown."""
+    return coordinator.history.previous(coordinator.data) or {}
 
 
 def _volume(
@@ -121,6 +128,37 @@ SENSORS: tuple[DataPassSensorDescription, ...] = (
         translation_key="runs_out",
         device_class=SensorDeviceClass.DATE,
         forecast=lambda forecast: forecast.lasts_until,
+    ),
+    # What each day may use from now on so the volume lasts the period
+    DataPassSensorDescription(
+        key="daily_budget",
+        translation_key="daily_budget",
+        native_unit_of_measurement="GB/d",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        derived=lambda coordinator: daily_budget(coordinator.data, dt_util.utcnow()),
+    ),
+    # What the period before used, as the last fetch in it read it
+    DataPassSensorDescription(
+        key="last_period_usage",
+        translation_key="last_period_usage",
+        device_class=SensorDeviceClass.DATA_SIZE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfInformation.GIGABYTES,
+        suggested_display_precision=2,
+        derived=lambda coordinator: _last_period(coordinator).get("used"),
+        attributes=lambda coordinator: {
+            "start": _last_period(coordinator).get("start"),
+            "end": _last_period(coordinator).get("end"),
+        },
+    ),
+    # When the page last counted: how old the figures are
+    DataPassSensorDescription(
+        key="page_updated",
+        translation_key="page_updated",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda data: data.updated,
     ),
 )
 
@@ -207,6 +245,8 @@ class DataPassSensor(DataPassEntity, CoordinatorEntity[DataPassCoordinator], Sen
         description = self.entity_description
         if description.value is not None:
             return description.value(self.coordinator.data)
+        if description.derived is not None:
+            return description.derived(self.coordinator)
         forecast = self.coordinator.forecast
         if description.forecast is None or forecast is None:
             return None

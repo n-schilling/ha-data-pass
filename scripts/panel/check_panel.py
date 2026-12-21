@@ -543,6 +543,7 @@ async def check_card(
             texts[2] == "Enough at ≈ 0.96 GB a day; about 29 GB of 52 GB by the end",
             f"the forecast reads {texts[2]}",
         )
+        # The volume lasts at the usual rate: no budget per day beside the forecast
         expect(
             texts[3:] == ["2 GB Pass: 0.51 GB left", "Unlimited Daypass: unlimited"],
             f"the passes read {texts[3:]}",
@@ -666,6 +667,12 @@ async def check_card(
                 ("At ≈ 2.38 GB a day it runs out today", "At ≈ 2.38 GB a day it lasts until")
             ),
             f"no warning forecast: {await _texts(cards.nth(2))}",
+        )
+        # It does not last: what a day may use so it does, unless it runs out today
+        text = await forecast.inner_text()
+        expect(
+            "runs out today" in text or text.endswith(" GB a day would last"),
+            f"no budget per day: {text}",
         )
         await _sizes(visitor, "low")
         if shots is not None:

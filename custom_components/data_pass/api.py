@@ -20,6 +20,7 @@ import json
 import re
 import socket
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiohttp
 from bs4 import BeautifulSoup, Tag
@@ -49,6 +50,15 @@ UNITS = {"kb": 1e-6, "mb": 1e-3, "gb": 1.0, "tb": 1e3}
 _AMOUNT = r"(\d+(?:[.,]\d+)*)\s*(kB|MB|GB|TB)?"
 _VOLUME = re.compile(_AMOUNT + r"\s*/\s*" + _AMOUNT, re.IGNORECASE)
 _SINGLE = re.compile(_AMOUNT, re.IGNORECASE)
+# "Letzte Aktualisierung: 21.09.2026 um 10:00 Uhr", in the page's own time zone
+_UPDATED = re.compile(
+    r"Letzte Aktualisierung:?\s*(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\D{0,8}?(\d{1,2}):(\d{2}))?",
+    re.IGNORECASE,
+)
+# Loaded with the module, which Home Assistant imports outside its event loop
+PAGE_TIME_ZONE = ZoneInfo("Europe/Berlin")
+# Below this the page names a throttled speed (kbit/s)
+THROTTLED_BELOW_MBIT = 1.0
 _COUNTDOWN = re.compile(r"updateCountdown\(([^)]*)\)")
 _MILLIS = re.compile(r"\b(\d{12,})\b")
 
@@ -100,6 +110,17 @@ class Pass:
         """A pass without a volume (such as a day of unlimited data)."""
         return self.total is None
 
+    @property
+    def key(self) -> str:
+        """What tells this pass from another: its name and its time."""
+        return "|".join(
+            (
+                self.name,
+                self.start.isoformat() if self.start else "",
+                self.end.isoformat() if self.end else "",
+            )
+        )
+
     def as_dict(self) -> dict[str, Any]:
         """The pass for an attribute."""
         return {
@@ -121,6 +142,7 @@ class DataPassData:
     download_speed: str | None = None
     billing_month: str | None = None
     used_month: float | None = None
+    updated: datetime | None = None
 
     @property
     def remaining(self) -> float | None:
@@ -160,6 +182,18 @@ class DataPassData:
     def speed(self) -> float | None:
         """The download speed the page names, in Mbit/s."""
         return to_mbit(self.download_speed)
+
+    @property
+    def throttled(self) -> bool | None:
+        """Mobile internet is slow: the volume is used up or the page names a throttled speed.
+
+        None when neither the volume left nor a speed is known.
+        """
+        if self.remaining is not None and self.remaining <= 0:
+            return True
+        if self.speed is not None:
+            return self.speed < THROTTLED_BELOW_MBIT
+        return None if self.remaining is None else False
 
 
 _SPEED = re.compile(r"(\d+(?:[.,]\d+)?)\s*([kMG])bit/s", re.IGNORECASE)
@@ -247,6 +281,21 @@ async def async_login(session: aiohttp.ClientSession, link: str, headers: dict[s
     raise DataPassLoginError("the link set no login: it was used already or has expired")
 
 
+def _updated(soup: BeautifulSoup) -> datetime | None:
+    """When the page last counted, as it names it; None when it names no time."""
+    block = soup.select_one(".last-update")
+    match = _UPDATED.search(_text(block) if block else soup.get_text(" "))
+    if match is None:
+        return None
+    day, month, year, hour, minute = match.groups()
+    try:
+        return datetime(
+            int(year), int(month), int(day), int(hour or 0), int(minute or 0), tzinfo=PAGE_TIME_ZONE
+        )
+    except ValueError:
+        return None
+
+
 def _is_data_page(soup: BeautifulSoup) -> bool:
     """The page of the data app, as opposed to the notice for other lines."""
     return soup.find("meta", attrs={"name": "apollo-page-id"}) is not None
@@ -317,6 +366,7 @@ def parse_home(html: str) -> DataPassData:
         passes=passes,
         download_speed=next((v for s in sections if (v := _info(s, "Download-Speed"))), None),
         billing_month=next((v for s in sections if (v := _info(s, "Abrechnungsmonat"))), None),
+        updated=_updated(soup),
     )
 
 

@@ -19,6 +19,12 @@
         "state": {
           "on": "mdi:gauge-full"
         }
+      },
+      "throttled": {
+        "default": "mdi:speedometer",
+        "state": {
+          "on": "mdi:speedometer-slow"
+        }
       }
     },
     "sensor": {
@@ -61,6 +67,30 @@
       },
       "login_expires": {
         "default": "mdi:calendar-clock"
+      },
+      "daily_budget": {
+        "default": "mdi:calendar-today"
+      },
+      "last_period_usage": {
+        "default": "mdi:history"
+      },
+      "page_updated": {
+        "default": "mdi:update"
+      }
+    },
+    "event": {
+      "changes": {
+        "default": "mdi:bell-outline",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_period": "mdi:calendar-refresh",
+              "pass_added": "mdi:plus-circle-outline",
+              "pass_ended": "mdi:minus-circle-outline",
+              "used_up": "mdi:gauge-empty"
+            }
+          }
+        }
       }
     }
   }

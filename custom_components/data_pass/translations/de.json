@@ -101,6 +101,14 @@
             "name": "Reicht bis"
           }
         }
+      },
+      "throttled": {
+        "name": "Gedrosselt",
+        "state_attributes": {
+          "speed": {
+            "name": "Geschwindigkeit"
+          }
+        }
       }
     },
     "sensor": {
@@ -158,6 +166,51 @@
       },
       "login_expires": {
         "name": "Login gültig bis"
+      },
+      "daily_budget": {
+        "name": "Budget pro Tag"
+      },
+      "last_period_usage": {
+        "name": "Verbrauch letzte Periode",
+        "state_attributes": {
+          "start": {
+            "name": "Beginn"
+          },
+          "end": {
+            "name": "Ende"
+          }
+        }
+      },
+      "page_updated": {
+        "name": "Stand der Seite"
+      }
+    },
+    "event": {
+      "changes": {
+        "name": "Änderungen",
+        "state_attributes": {
+          "event_type": {
+            "name": "Änderung",
+            "state": {
+              "new_period": "Neue Periode",
+              "pass_added": "Pass gebucht",
+              "pass_ended": "Pass beendet",
+              "used_up": "Volumen aufgebraucht"
+            }
+          },
+          "name": {
+            "name": "Pass"
+          },
+          "total": {
+            "name": "Volumen"
+          },
+          "start": {
+            "name": "Beginn"
+          },
+          "end": {
+            "name": "Ende"
+          }
+        }
       }
     }
   },

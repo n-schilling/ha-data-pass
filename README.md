@@ -30,8 +30,10 @@ flowchart LR
         coordinator --> repairs
     end
     coordinator --> forecast["Forecast<br/>usage per day, lasts until,<br/>by period end"]
-    coordinator --> entities["Sensors<br/>remaining, total, used,<br/>period, speed, month,<br/>volume runs short, speed below expected,<br/>reached over mobile network,<br/>access, login valid until"]
+    coordinator --> entities["Sensors<br/>remaining, total, used,<br/>period, speed, month, page updated,<br/>budget per day, used last period,<br/>volume runs short, throttled,<br/>speed below expected,<br/>reached over mobile network,<br/>access, login valid until"]
+    coordinator --> changes["Changes (event)<br/>new period, pass booked or ended,<br/>volume used up"]
     forecast --> entities
+    changes --> automations
     entities --> automations["Your automations"]
     entities --> card["Dashboard card"]
 ```
@@ -82,13 +84,25 @@ The tariff's own volume is the first pass on the page; a booked pass (such as 2 
 
 *Lasts until* is the last day *Remaining* lasts all day at that rate, a date in Home Assistant's time zone: running out at 17:47 on the 20th, it lasts until the 19th. The forecast is worked out anew once per hour, half day or day (option *Forecast worked out*, by default every hour) and in between stays as it was. A new estimate moves the moment the volume runs out only when it is more than 12 hours off the one shown: the page counts late and in lumps, so between its updates time goes on while *Remaining* stays, and without that margin a moment near midnight would make the date jump back and forth. A new period, volume added or the volume used up count at once. The forecast shown, and when it was worked out, survive a restart. It is unknown when nothing is used or nothing is left. *Expected by period end* is what the period has used so far plus that rate for the days up to its end: set beside *Total*, it shows whether a smaller tariff would do. It is what the period would need, so it can be more than the volume. *Volume runs short* draws the conclusion for automations: on when the volume runs out before the period ends at that rate (or is used up already), with the attribute `shortfall`, the GB the period would need beyond the volume. The page counts with a delay of its own, which the days even out. Today is not counted until it is over.
 
+### Budget, throttling and changes
+
+*Budget per day* is what each day may use from now on so that *Remaining* lasts until the period ends: what is left over the days left, the rest of today counted as a whole day, so on the last day it is all that is left. It is worked out with every fetch and unknown once the period is over.
+
+*Throttled* is on while mobile internet is slow: the volume is used up, or the page names a speed below 1 Mbit/s (a throttled tariff shows 64 kbit/s, for example). Unlike *Download speed below expected* it needs no option.
+
+*Page updated* is the time the page names for its last count ("Letzte Aktualisierung"), in the page's time zone. It shows how old the figures are; `last_reported` only shows when Home Assistant last fetched them.
+
+*Changes* is an event entity that fires once for each change a fetch finds against the last fetch with figures: `new_period` (with `start` and `end`), `pass_added` and `pass_ended` (with `name` and `total` in GB) and `used_up`. A new period is one change: the passes of the old period end with it. What the last fetch read is kept in storage, so a change while Home Assistant was off fires with the first fetch after it. The tariff's own volume is no pass here; a new one comes with the new period.
+
+*Used last period* is what the period before used, as the last fetch in it read it, with the attributes `start` and `end`. The page counts late, so the last hours of a period can be missing. Until Data Pass has seen a new period, it takes the value from the days noted for the forecast, when they reach back into the period before.
+
 ### Card
 
-The integration brings a dashboard card, "Mobile data" in the card picker (`custom:data-pass-card`). It is for every user: it reads entities only, changes nothing and shows nothing that only administrators should see. It says what is left of how much and when new data comes; when less than a tenth is left it says "Almost used up", when nothing is left that mobile internet is slow until the new period, and while the figures are unavailable that there is no current figure.
+The integration brings a dashboard card, "Mobile data" in the card picker (`custom:data-pass-card`). It is for every user: it reads entities only, changes nothing and shows nothing that only administrators should see. It says what is left of how much and when new data comes; when less than a tenth is left it says "Almost used up", while *Throttled* is on "Throttled", when nothing is left that mobile internet is slow until the new period, and while the figures are unavailable that there is no current figure.
 
 <img src="docs/screenshots/card-low.png" alt="The card in every size with 2.11 GB of 52 GB left, marked Almost used up" width="500">
 
-The card is as high as what it shows. Given fewer rows in a sections view, it shows what fits, in this order: what is left (small: one line with the days left), the bar, when new data comes and the forecast (medium), the chart, the booked passes, the calendar month and the speed (large). `size` sets a size instead: `small`, `medium` or `large`.
+The card is as high as what it shows. Given fewer rows in a sections view, it shows what fits, in this order: what is left (small: one line with the days left), the bar, when new data comes and the forecast (medium), the chart, the booked passes, the calendar month, the speed and when the page counted (large). `size` sets a size instead: `small`, `medium` or `large`.
 
 Every part can be switched on or off, in the card's editor or in YAML:
 
@@ -99,10 +113,12 @@ Every part can be switched on or off, in the card's editor or in YAML:
 | `show_bar` | on | a bar of what is left |
 | `show_period` | on | when new data comes |
 | `show_forecast` | on | the usage of a usual day and whether it lasts: until when, marked, while *Volume runs short* is on; otherwise about how much of the volume the period will have used by its end |
+| `show_budget` | on | while the volume does not last: added to the forecast's warning, what a day may use so it lasts (*Budget per day*) |
 | `show_chart` | on | the period as a chart: the volume as a red line, what was used so far as a solid line and what the forecast expects up to the period's end as a dashed one, marked where it reaches the volume |
 | `show_passes` | on | each booked pass beside the tariff's volume |
 | `show_month` | off | what the calendar month used (not the period: needs explaining) |
 | `show_speed` | off | the speed the page names |
+| `show_updated` | off | when the page last counted (*Page updated*) |
 
 ## Examples
 
@@ -167,6 +183,42 @@ actions:
         expected are {{ state_attr(trigger.entity_id, 'expected') }} Mbit/s.
 ```
 
+A message for every booked pass, and when a new period starts:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.data_pass_changes
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.event_type in ['pass_added', 'new_period'] }}"
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Mobile data
+      message: >-
+        {% if trigger.to_state.attributes.event_type == 'pass_added' %}
+          Pass booked: {{ trigger.to_state.attributes.name }}.
+        {% else %}
+          New period: {{ states('sensor.data_pass_remaining') }} GB.
+        {% endif %}
+```
+
+A notice while mobile internet is throttled:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.data_pass_throttled
+    to: "on"
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Mobile data
+      message: "Mobile internet is throttled: {{ state_attr(trigger.entity_id, 'speed') }} Mbit/s."
+```
+
 A reminder a week before the SMS login ends (the repair comes 30 days before):
 
 ```yaml
@@ -191,6 +243,8 @@ actions:
 - The page counts with a delay of its own (it names the time of its last update), so the figures can be some hours behind.
 - *Used this month* is the calendar month, as the usage page counts it; the tariff's period may start on another day. What the period used is *Total* − *Remaining*.
 - The figures are read from the page's HTML; when the page changes, Data Pass needs an update (the repair says so).
+- *Throttled* goes by the speed the page names and by the volume left; a throttled line whose page still names its full speed is not seen.
+- *Changes* compares one fetch with the one before: a pass booked and ended between two fetches does not show.
 
 ## Troubleshooting
 
@@ -226,6 +280,11 @@ On one service device "Data Pass". The entity IDs are those of an English instal
 | `sensor.data_pass_login_valid_until` | `login_expires` | with an SMS login only: when it ends, as the token names it (`timestamp`, diagnostic); unknown when the token names no end; available also while the page does not take the login |
 | `binary_sensor.data_pass_volume_runs_short` | `runs_short` | on when the volume runs out before the period ends at the forecast's rate, or is used up (`problem`); attributes `shortfall` (GB beyond the volume) and `lasts_until` (date); unknown without a forecast |
 | `binary_sensor.data_pass_download_speed_below_expected` | `speed_below_expected` | on when the speed the page names is below the option *Expected download speed* (`problem`); attributes `speed` and `expected` in Mbit/s; unknown without the option or a speed on the page |
+| `sensor.data_pass_budget_per_day` | `daily_budget` | what each day may use from now on so the volume lasts the period, GB/d; unknown once the period is over |
+| `sensor.data_pass_used_last_period` | `last_period_usage` | what the period before used, GB, as the last fetch in it read it; attributes `start` and `end` (ISO time; `start` `null` when taken from the days noted); unknown until a period before is known |
+| `sensor.data_pass_page_updated` | `page_updated` | when the page last counted, as it names it (`timestamp`, diagnostic); unknown when it names no time |
+| `binary_sensor.data_pass_throttled` | `throttled` | on while mobile internet is slow: the volume is used up or the page names a speed below 1 Mbit/s (`problem`); attribute `speed` in Mbit/s; unknown when the page names neither |
+| `event.data_pass_changes` | `changes` | fires for each change a fetch finds: `new_period` (`start`, `end`), `pass_added` and `pass_ended` (`name`, `total` in GB), `used_up` |
 | `binary_sensor.data_pass_reached_over_mobile_network` | `mobile_network` | over the mobile network only (not there with an SMS login): on when the last fetch reached the page over the mobile network, off when it got the notice for other lines, unavailable while no page answers (`connectivity`, diagnostic); attribute `address`: the IPv4 address pass.telekom.de resolved to for that fetch (several separated by commas) |
 
 `passes` is a list with one entry per pass: `name`, `status` (as the page writes it), `remaining` and `total` (GB, `null` without a volume), `unlimited`, `start` and `end` (ISO time or `null`).

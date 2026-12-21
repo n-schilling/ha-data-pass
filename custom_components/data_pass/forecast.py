@@ -135,6 +135,66 @@ def estimate(days: dict[str, dict[str, Any]], data: DataPassData, now: datetime)
     return Forecast(rate=round(rate, 3), runs_out=runs_out, days=count, period_usage=period_usage)
 
 
+def daily_budget(data: DataPassData, now: datetime) -> float | None:
+    """What each day may use from now on so the volume lasts the period, GB.
+
+    The rest of today counts as a day: on the last day of the period, all that is
+    left. None without the volume left or once the period is over.
+    """
+    if data.remaining is None or data.period_end is None or data.period_end <= now:
+        return None
+    days = max(1.0, (data.period_end - now).total_seconds() / 86400)
+    return round(max(0.0, data.remaining) / days, 3)
+
+
+# What a fetch can find changed since the one before
+CHANGE_NEW_PERIOD = "new_period"
+CHANGE_PASS_ADDED = "pass_added"
+CHANGE_PASS_ENDED = "pass_ended"
+CHANGE_USED_UP = "used_up"
+CHANGES = (CHANGE_NEW_PERIOD, CHANGE_PASS_ADDED, CHANGE_PASS_ENDED, CHANGE_USED_UP)
+
+
+def _snapshot(data: DataPassData) -> dict[str, Any]:
+    """What the next fetch compares with: the period, the booked passes and the volume."""
+    return {
+        "start": data.period_start.isoformat() if data.period_start else None,
+        "end": data.period_key,
+        "remaining": data.remaining,
+        "used": data.used,
+        # The first pass is the tariff's own volume, which a new period replaces
+        "passes": [
+            {"key": item.key, "name": item.name, "total": item.total} for item in data.passes[1:]
+        ],
+    }
+
+
+def changes(seen: dict[str, Any] | None, now: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """What changed between two snapshots, each with what an automation needs to know.
+
+    A new period is one change: the passes of the old one end with it.
+    """
+    if seen is None:
+        return []
+    if seen.get("end") != now["end"]:
+        return [(CHANGE_NEW_PERIOD, {"start": now["start"], "end": now["end"]})]
+    found: list[tuple[str, dict[str, Any]]] = []
+    before = {item["key"]: item for item in seen.get("passes", [])}
+    after = {item["key"]: item for item in now["passes"]}
+    for key in after.keys() - before.keys():
+        found.append(
+            (CHANGE_PASS_ADDED, {"name": after[key]["name"], "total": after[key]["total"]})
+        )
+    for key in before.keys() - after.keys():
+        found.append(
+            (CHANGE_PASS_ENDED, {"name": before[key]["name"], "total": before[key]["total"]})
+        )
+    left, was = now["remaining"], seen.get("remaining")
+    if left is not None and was is not None and was > 0 >= left:
+        found.append((CHANGE_USED_UP, {}))
+    return found
+
+
 def forecast_slot(interval: str, now: datetime) -> str:
     """The hour, half day or day of Home Assistant's time zone a forecast belongs to."""
     local = dt_util.as_local(now)
@@ -169,12 +229,52 @@ class UsageHistory:
         # The forecast shown, which slot it was worked out in, and the period and
         # volume left it was worked out from
         self.kept: dict[str, Any] | None = None
+        # What the last fetch with figures read, and what the period before used
+        self.seen: dict[str, Any] | None = None
+        self.last_period: dict[str, Any] | None = None
 
     async def async_load(self) -> None:
         """The days noted before, and the forecast shown before."""
         stored = await self._store.async_load()
         self.days = dict(stored.get("days", {})) if stored else {}
         self.kept = stored.get("forecast") if stored else None
+        self.seen = stored.get("seen") if stored else None
+        self.last_period = stored.get("last_period") if stored else None
+
+    def observe(self, data: DataPassData) -> list[tuple[str, dict[str, Any]]]:
+        """What changed since the last fetch with figures; a new period keeps what the old used.
+
+        Kept in storage, so a change while Home Assistant was off shows with the
+        first fetch after it.
+        """
+        now = _snapshot(data)
+        found = changes(self.seen, now)
+        if found and found[0][0] == CHANGE_NEW_PERIOD and self.seen is not None:
+            self.last_period = {
+                "used": self.seen.get("used"),
+                "start": self.seen.get("start"),
+                "end": self.seen.get("end"),
+            }
+        if now != self.seen:
+            self.seen = now
+            self._save()
+        return found
+
+    def previous(self, data: DataPassData) -> dict[str, Any] | None:
+        """What the period before used, as the last fetch in it read it.
+
+        Until a new period has been seen, from the days noted of an earlier period.
+        """
+        if self.last_period is not None:
+            return self.last_period
+        earlier = [
+            value for value in self.days.values() if value.get("end") not in (None, data.period_key)
+        ]
+        if not earlier:
+            return None
+        end = max(value["end"] for value in earlier)
+        used = max(float(value["used"]) for value in earlier if value["end"] == end)
+        return {"used": used, "start": None, "end": end}
 
     @property
     def shown(self) -> Forecast | None:
@@ -245,7 +345,15 @@ class UsageHistory:
         return forecast
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"days": self.days, "forecast": self.kept}, 10)
+        self._store.async_delay_save(
+            lambda: {
+                "days": self.days,
+                "forecast": self.kept,
+                "seen": self.seen,
+                "last_period": self.last_period,
+            },
+            10,
+        )
 
     async def async_remove(self) -> None:
         """Forget the days, with the entry."""
