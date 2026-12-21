@@ -14,7 +14,7 @@ body:
     attributes:
       label: Integration version
       description: At the bottom of the Data Pass page.
-      placeholder: e.g. 0.1.0
+      placeholder: x.y.z
     validations:
       required: true
   - type: input
