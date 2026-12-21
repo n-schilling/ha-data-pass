@@ -4,6 +4,12 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.2] - 2026-12-21
+
+### Fixed
+
+- The description of the option *Forecast worked out* names every value it governs (*Usage per day*, *Lasts until*, *Expected by period end*) and that the volume used up counts at once, too.
+
 ## [1.4.1] - 2026-12-21
 
 ### Fixed

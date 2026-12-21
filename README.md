@@ -78,8 +78,8 @@ The tariff's own volume is the first pass on the page; a booked pass (such as 2 
 
 *Usage per day* and *Lasts until* are an estimate, not a plain projection of the period so far. After every fetch Data Pass notes what the period has used up to then (*Total* − *Remaining*), the last value of each day, in Home Assistant's storage (35 days). The usage of a finished day is the difference to the day before within the same period; a gap of up to a week is spread over its days, and a drop (a pass that ended, a correction of the page) counts as nothing used.
 
-- **Outliers are capped:** a day further than three spreads from the median of the last 28 days (the spread is the median absolute deviation, at least a quarter of the median) counts as if it were at that limit. One day with a large download, or one away from home, moves the estimate a little rather than a lot.
-- **Recent days weigh more:** a day a week old counts half as much as yesterday, so a change of habit shows within days.
+- **Outliers are capped:** a day further than three spreads from the median of the last 28 days (the spread is the median absolute deviation scaled to a standard deviation, at least a quarter of the median and at least 0.05 GB) counts as if it were at that limit. One day with a large download, or one away from home, moves the estimate a little rather than a lot.
+- **Recent days weigh more:** each day counts half as much as the day a week after it, so a change of habit shows within days.
 - **Few days lean on the period:** with fewer than seven days of their own the estimate is mixed with the average of the period so far, one seventh more of its own for each day. Right after installing there is a value at once, and it does not jump.
 
 *Lasts until* is the last day *Remaining* lasts all day at that rate, a date in Home Assistant's time zone: running out at 17:47 on the 20th, it lasts until the 19th. The forecast is worked out anew once per hour, half day or day (option *Forecast worked out*, by default every hour) and in between stays as it was. A new estimate moves the moment the volume runs out only when it is more than 12 hours off the one shown: the page counts late and in lumps, so between its updates time goes on while *Remaining* stays, and without that margin a moment near midnight would make the date jump back and forth. A new period, volume added or the volume used up count at once. The forecast shown, and when it was worked out, survive a restart. It is unknown when nothing is used or nothing is left. *Expected by period end* is what the period has used so far plus that rate for the days up to its end: set beside *Total*, it shows whether a smaller tariff would do. It is what the period would need, so it can be more than the volume. *Volume runs short* draws the conclusion for automations: on when the volume runs out before the period ends at that rate (or is used up already), with the attribute `shortfall`, the GB the period would need beyond the volume. The page counts with a delay of its own, which the days even out. Today is not counted until it is over.
@@ -98,7 +98,7 @@ The tariff's own volume is the first pass on the page; a booked pass (such as 2 
 
 ### Card
 
-The integration brings a dashboard card, "Mobile data" in the card picker (`custom:data-pass-card`). It is for every user: it reads entities only, changes nothing and shows nothing that only administrators should see. It says what is left of how much and when new data comes; when less than a tenth is left it says "Almost used up", while *Throttled* is on "Throttled", when nothing is left that mobile internet is slow until the new period, and while the figures are unavailable that there is no current figure.
+The integration brings a dashboard card, "Mobile data" in the card picker (`custom:data-pass-card`). It is for every user: it reads entities only, changes nothing and shows nothing that only administrators should see. It says what is left of how much and when new data comes; when less than a tenth is left it says "Almost used up", while *Throttled* is on "Throttled", when nothing is left that mobile internet is slow until the new period, and while the figures are unavailable that there is no current figure. It finds the integration's entities by itself, so it needs no entity option and renamed entities change nothing, and it speaks the user's language, English or German.
 
 <img src="docs/screenshots/card-low.png" alt="The card in every size with 2.11 GB of 52 GB left, marked Almost used up" width="500">
 
@@ -108,7 +108,7 @@ Every part can be switched on or off, in the card's editor or in YAML:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `title` | "Mobile data" | the heading |
+| `title` | "Mobile data" ("Mobile Daten" in German) | the heading |
 | `size` | `auto` | `auto`, `small`, `medium` or `large` |
 | `show_bar` | on | a bar of what is left |
 | `show_period` | on | when new data comes |
@@ -325,7 +325,7 @@ uv venv --python 3.14 && uv pip install -r requirements_test.txt \
 scripts/check.sh
 ```
 
-`scripts/check.sh` runs what CI runs: ruff, the changelog and translation checks, mypy, the tests with their coverage threshold, the page check and hassfest in Docker. The Marketplace's validation (HACS action) runs in CI only. The page check is not part of CI: run `scripts/check.sh` before a release that changes the card.
+`scripts/check.sh` runs what CI runs: ruff, the changelog, link and translation checks, mypy, the tests with their coverage threshold, the page check and hassfest in Docker. The Marketplace's validation (HACS action) runs in CI only. The page check is not part of CI: run `scripts/check.sh` before a release that changes the card.
 
 The page check starts a stand-in of pass.telekom.de with made-up figures and a throwaway Home Assistant, both reachable from this machine only (every request for the page goes to the stand-in), drives a dashboard with the card in a headless browser as a user without administrator rights, changes the stand-in (almost used up, no figures) and stops Home Assistant again. It needs its own environment:
 

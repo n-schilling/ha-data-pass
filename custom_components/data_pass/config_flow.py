@@ -68,7 +68,7 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: DataPassConfigEntry) -> DataPassOptionsFlow:
-        """The interval between two fetches."""
+        """The interval, how often the forecast is worked out and the speed expected."""
         return DataPassOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -170,10 +170,10 @@ class DataPassConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class DataPassOptionsFlow(OptionsFlowWithReload):
-    """The interval between two fetches and the speed expected; the entry reloads."""
+    """The interval, how often the forecast is worked out and the speed expected; the entry reloads."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Show and save the interval and the speed expected (left empty: none)."""
+        """Show and save the options; the speed expected left empty is none."""
         if user_input is not None:
             options: dict[str, Any] = {
                 CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),

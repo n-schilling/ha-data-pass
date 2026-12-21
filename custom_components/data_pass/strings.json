@@ -64,7 +64,7 @@
         },
         "data_description": {
           "scan_interval": "Minutes between two fetches of the page.",
-          "forecast_interval": "How often \"Lasts until\" and the usage per day are worked out anew. In between they stay as they are, and \"Lasts until\" moves only when the new estimate is more than half a day off. A new period or volume added counts at once.",
+          "forecast_interval": "How often \"Usage per day\", \"Lasts until\" and \"Expected by period end\" are worked out anew. In between they stay as they are, and \"Lasts until\" moves only when the new estimate is more than half a day off. A new period, volume added or the volume used up counts at once.",
           "expected_speed": "The download speed of the tariff, in Mbit/s. When the page names a lower one, the sensor \"Download speed below expected\" reports a problem. Leave it empty for none."
         }
       }

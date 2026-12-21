@@ -1,4 +1,4 @@
-# Integration quality scale, checked against the rules of Home Assistant 2026.11.
+# Integration quality scale, checked against the rules of Home Assistant 2026.12.
 # hassfest only validates this file for core integrations; here it is the
 # Platinum proof: every rule up to Platinum is `done` or `exempt` with a
 # reason, and tests/test_quality_scale.py fails while one is missing or `todo`.
@@ -20,7 +20,7 @@ rules:
   config-flow-test-coverage: done
   dependency-transparency:
     status: done
-    comment: beautifulsoup4, at least the version Home Assistant itself depends on.
+    comment: beautifulsoup4, at least the version Home Assistant's scrape integration pins.
   docs-actions:
     status: exempt
     comment: The integration registers no actions.
@@ -31,8 +31,8 @@ rules:
   docs-installation-instructions: done
   docs-removal-instructions: done
   entity-event-setup:
-    status: exempt
-    comment: The entities subscribe to nothing; the coordinator updates them.
+    status: done
+    comment: Reached over mobile network subscribes to the coordinator's signal in async_added_to_hass and lets go of it with async_on_remove; the others follow the coordinator.
   entity-unique-id: done
   has-entity-name: done
   runtime-data: done
@@ -53,7 +53,7 @@ rules:
   config-entry-unloading: done
   docs-configuration-parameters:
     status: done
-    comment: README, Installation parameters (the interval).
+    comment: README, Installation parameters (the interval, how often the forecast is worked out, the expected download speed).
   docs-installation-parameters:
     status: done
     comment: README, Installation parameters (the way to the page, the SMS link).
@@ -70,7 +70,7 @@ rules:
     comment: With an SMS login, a page that no longer takes it starts the reauthentication for a new link.
   test-coverage:
     status: done
-    comment: CI fails below 95 %.
+    comment: CI fails below 100 %.
 
   # Gold
   devices:
@@ -111,7 +111,7 @@ rules:
     comment: Reconfigure changes the way to the page, over the mobile network or with an SMS login.
   repair-issues:
     status: done
-    comment: no_data (the request does not go over the SIM card, naming the address), address_changed (no figures from another address than the last fetch with figures) and page_changed.
+    comment: no_data (the request does not go over the SIM card, naming the address), address_changed (no figures from another address than the last fetch with figures), page_changed and login_expiring (the SMS login ends within 30 days).
   stale-devices:
     status: exempt
     comment: One fixed service device per entry.

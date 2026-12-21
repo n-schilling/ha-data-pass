@@ -64,7 +64,7 @@
         },
         "data_description": {
           "scan_interval": "Minuten zwischen zwei Abrufen der Seite.",
-          "forecast_interval": "Wie oft „Reicht bis“ und der Verbrauch pro Tag neu berechnet werden. Dazwischen bleiben sie stehen, und „Reicht bis“ springt nur, wenn die neue Schätzung mehr als einen halben Tag abweicht. Eine neue Periode oder zugebuchtes Volumen zählt sofort.",
+          "forecast_interval": "Wie oft „Verbrauch pro Tag“, „Reicht bis“ und „Erwartet bis Periodenende“ neu berechnet werden. Dazwischen bleiben sie stehen, und „Reicht bis“ springt nur, wenn die neue Schätzung mehr als einen halben Tag abweicht. Eine neue Periode, zugebuchtes Volumen oder aufgebrauchtes Volumen zählt sofort.",
           "expected_speed": "Der Download-Speed des Tarifs in Mbit/s. Nennt die Seite einen niedrigeren, meldet der Sensor „Download-Speed unter Erwartung“ ein Problem. Leer lassen für keinen."
         }
       }
