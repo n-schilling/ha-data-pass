@@ -22,7 +22,7 @@ body:
     attributes:
       label: Home Assistant version
       description: From Settings → About.
-      placeholder: e.g. 2026.11.1
+      placeholder: e.g. 2026.12.3
     validations:
       required: true
   - type: textarea
