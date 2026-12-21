@@ -712,8 +712,8 @@ async def check_card(
 
     async def dark_and_phone() -> None:
         for name, options in (
-            ("card-dark.png", {"color_scheme": "dark"}),
-            ("card-mobile.png", {"viewport": {"width": 390, "height": 760}}),
+            ("dark mode", {"color_scheme": "dark"}),
+            ("phone width", {"viewport": {"width": 390, "height": 760}}),
         ):
             other = await _open(browser, instance, USER, **options)
             await other.locator(CARD).first.locator(".figure").wait_for(timeout=90000)
@@ -721,8 +721,6 @@ async def check_card(
                 "document.documentElement.scrollWidth - document.documentElement.clientWidth"
             )
             expect(wide <= 0, f"{name}: the page scrolls sideways by {wide} px")
-            if shots is not None:
-                await other.locator(CARD).first.screenshot(path=str(shots / name))
             await other.context.close()
 
     await checks.run("dark mode and phone width", dark_and_phone)
