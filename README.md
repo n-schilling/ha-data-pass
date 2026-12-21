@@ -330,7 +330,8 @@ scripts/check.sh
 The page check starts a stand-in of pass.telekom.de with made-up figures and a throwaway Home Assistant, both reachable from this machine only (every request for the page goes to the stand-in), drives a dashboard with the card in a headless browser as a user without administrator rights, changes the stand-in (almost used up, no figures) and stops Home Assistant again. It needs its own environment:
 
 ```bash
-uv venv --python 3.14 .venv-panel && uv pip install --python .venv-panel/bin/python -r requirements_panel.txt
+uv venv --python 3.14 .venv-panel && uv pip install --python .venv-panel/bin/python -r requirements_panel.txt \
+  -c "https://raw.githubusercontent.com/home-assistant/core/$(sed -n 's/^homeassistant==//p' requirements_panel.txt)/homeassistant/package_constraints.txt"
 ```
 
 It uses an installed Google Chrome, otherwise Playwright's Chromium (`.venv-panel/bin/python -m playwright install chromium`). `--only <text>` runs just the checks whose name contains that text. The pictures in this README come from the same run:
