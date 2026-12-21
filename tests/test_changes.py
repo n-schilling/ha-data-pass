@@ -58,8 +58,10 @@ def test_page_updated() -> None:
     """The time the page names, in its own time zone; none when it names none."""
     data = parse_home(page("home.html"))
     assert data.updated == datetime(2026, 9, 21, 8, tzinfo=UTC)
-    without = page("home.html").replace("Letzte Aktualisierung: 21.09.2026 um 10:00 Uhr", "")
+    without = page("home.html").replace("21.09.2026 um 10:00 Uhr", "")
     assert parse_home(without).updated is None
+    # Without the tooltip between label and date
+    assert parse_home(page("home_passes.html")).updated == datetime(2026, 9, 21, 8, tzinfo=UTC)
     wrong = page("home.html").replace("21.09.2026", "31.02.2026")
     assert parse_home(wrong).updated is None
     day_only = page("home.html").replace(" um 10:00 Uhr", "")

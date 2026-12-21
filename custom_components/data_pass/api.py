@@ -51,8 +51,9 @@ _AMOUNT = r"(\d+(?:[.,]\d+)*)\s*(kB|MB|GB|TB)?"
 _VOLUME = re.compile(_AMOUNT + r"\s*/\s*" + _AMOUNT, re.IGNORECASE)
 _SINGLE = re.compile(_AMOUNT, re.IGNORECASE)
 # "Letzte Aktualisierung: 21.09.2026 um 10:00 Uhr", in the page's own time zone
+# The page puts a tooltip without figures between the label and the date
 _UPDATED = re.compile(
-    r"Letzte Aktualisierung:?\s*(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\D{0,8}?(\d{1,2}):(\d{2}))?",
+    r"Letzte Aktualisierung:?\D{0,300}?(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\D{0,8}?(\d{1,2}):(\d{2}))?",
     re.IGNORECASE,
 )
 # Loaded with the module, which Home Assistant imports outside its event loop

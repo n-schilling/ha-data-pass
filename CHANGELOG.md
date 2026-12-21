@@ -4,6 +4,12 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-21
+
+### Fixed
+
+- *Page updated* stayed unknown: the page puts a tooltip between "Letzte Aktualisierung" and the date.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added
