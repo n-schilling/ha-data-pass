@@ -6,6 +6,7 @@ used and the changes entity.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -133,6 +134,24 @@ async def test_last_period(hass: HomeAssistant) -> None:
         "start": START.isoformat(),
         "end": END.isoformat(),
     }
+
+
+async def test_period_missing_once(hass: HomeAssistant) -> None:
+    """A fetch without the period is no new period; the next one with it goes on as before."""
+    history = UsageHistory(hass, "entry")
+    unnamed = figures(replace(TARIFF, remaining=29.0, start=None, end=None))
+    # Not known before: no change either once the page names it
+    assert history.observe(unnamed) == []
+    assert history.observe(figures(TARIFF)) == []
+    now = END - timedelta(days=10)
+    history.note(figures(TARIFF), now, "hourly")
+    assert history.observe(unnamed) == []
+    history.note(unnamed, now, "hourly")
+    assert list(history.days.values()) == [{"used": 41.0, "end": END.isoformat()}]
+    assert history.observe(figures(TARIFF, BOOKED)) == [
+        (CHANGE_PASS_ADDED, {"name": "2 GB Pass", "total": 2.0})
+    ]
+    assert history.last_period is None
 
 
 async def test_entities(

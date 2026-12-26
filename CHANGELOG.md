@@ -4,6 +4,13 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.3] - 2026-12-26
+
+### Fixed
+
+- After a fetch that could not reach the page, the next one comes after two minutes instead of a whole interval, up to three times in a row. A line that was down for a moment no longer leaves the sensors unavailable for an hour.
+- A page that names no period for one fetch no longer counts as a new period: *Changes* does not fire, and *Used last period* and the days noted for the forecast stay right.
+
 ## [1.4.2] - 2026-12-21
 
 ### Fixed

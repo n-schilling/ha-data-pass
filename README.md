@@ -64,11 +64,12 @@ stateDiagram-v2
     Figures --> Figures: every interval, states written again
     Figures --> Unavailable: no figures, page changed, not reachable
     Unavailable --> Figures: the next fetch reads figures
+    Unavailable --> Unavailable: not reachable, again after 2 minutes, up to 3 times
     Unavailable --> Repair: no figures or page changed twice in a row
     Repair --> Figures: the next fetch reads figures, the repair goes
 ```
 
-One fetch reads both pages, every hour by default (option, 15 minutes to 24 hours). Every successful fetch writes the states again, also when nothing changed, so `last_reported` of each sensor says how fresh the figures are. A failed fetch makes every sensor unavailable. When the page answers without figures, or as its data page without the figures where they were, twice in a row, a repair says so; it goes by itself once the figures are back. Without figures it names the address the request reached, or that the address changed since the last fetch with figures. A page that cannot be reached at all is no repair: the sensors being unavailable say that already.
+One fetch reads both pages, every hour by default (option, 15 minutes to 24 hours). Every successful fetch writes the states again, also when nothing changed, so `last_reported` of each sensor says how fresh the figures are. A failed fetch makes every sensor unavailable. When the page could not be reached, the next fetch comes after two minutes, up to three times in a row, then at the interval again. When the page answers without figures, or as its data page without the figures where they were, twice in a row, a repair says so; it goes by itself once the figures are back. Without figures it names the address the request reached, or that the address changed since the last fetch with figures. A page that cannot be reached at all is no repair: the sensors being unavailable say that already.
 
 ### Passes
 
@@ -92,7 +93,7 @@ The tariff's own volume is the first pass on the page; a booked pass (such as 2 
 
 *Page updated* is the time the page names for its last count ("Letzte Aktualisierung"), in the page's time zone. It shows how old the figures are; `last_reported` only shows when Home Assistant last fetched them.
 
-*Changes* is an event entity that fires once for each change a fetch finds against the last fetch with figures: `new_period` (with `start` and `end`), `pass_added` and `pass_ended` (with `name` and `total` in GB) and `used_up`. A new period is one change: the passes of the old period end with it. What the last fetch read is kept in storage, so a change while Home Assistant was off fires with the first fetch after it. The tariff's own volume is no pass here; a new one comes with the new period.
+*Changes* is an event entity that fires once for each change a fetch finds against the last fetch with figures: `new_period` (with `start` and `end`), `pass_added` and `pass_ended` (with `name` and `total` in GB) and `used_up`. A new period is one change: the passes of the old period end with it. A fetch whose page names no period is not compared. What the last fetch read is kept in storage, so a change while Home Assistant was off fires with the first fetch after it. The tariff's own volume is no pass here; a new one comes with the new period.
 
 *Used last period* is what the period before used, as the last fetch in it read it, with the attributes `start` and `end`. The page counts late, so the last hours of a period can be missing. Until Data Pass has seen a new period, it takes the value from the days noted for the forecast, when they reach back into the period before.
 
@@ -254,7 +255,7 @@ actions:
 - **Reauthentication "Renew the SMS login"**: the page no longer takes the login. Send a new SMS with `login` to 7277 and paste the link of the answer into the repair, without opening it on the phone. A link works only once: one opened before gives the error that the link gave no login.
 - **Repair "The SMS login of Data Pass ends soon"**: renew it the same way through **Settings → Devices & services → Data Pass → ⋮ → Reconfigure → With an SMS login**.
 - **Repair "Data Pass cannot read pass.telekom.de"**: the page changed. Please open an issue.
-- **Sensors unavailable without a repair**: the page could not be reached; the next fetch tries again. The debug log (`custom_components.data_pass`) names the error.
+- **Sensors unavailable without a repair**: the page could not be reached; Data Pass tries again after two minutes, up to three times, then at the interval. The debug log (`custom_components.data_pass`) names the error.
 
 ## Interface
 

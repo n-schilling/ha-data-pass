@@ -47,6 +47,8 @@ from .const import (
     ISSUES,
     LOGIN_RENEW_DAYS,
     METHOD_SMS,
+    RETRIES,
+    RETRY_SECONDS,
     signal_reach,
 )
 from .forecast import Forecast, UsageHistory
@@ -135,6 +137,8 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
         # page answered) and the address of pass.telekom.de it reached
         self.reached: bool | None = None
         self.address: str | None = None
+        # How often in a row an unreachable page was tried again before the interval
+        self._retries = 0
         # The days noted for the forecast, and the forecast of the last fetch with figures
         self.history = UsageHistory(hass, entry.entry_id)
         self.forecast: Forecast | None = None
@@ -162,7 +166,9 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
                 translation_domain=DOMAIN,
                 translation_key=err.key,
                 translation_placeholders={"error": str(err)},
+                retry_after=self._retry_seconds(err),
             ) from err
+        self._retries = 0
         self._reach(True)
         self.changes = self.history.observe(data)
         self.forecast = self.history.note(
@@ -178,6 +184,20 @@ class DataPassCoordinator(DataUpdateCoordinator[DataPassData]):
         for issue in ISSUES:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
         return data
+
+    def _retry_seconds(self, err: DataPassError) -> float | None:
+        """The seconds to the next try after a page that could not be reached, else None.
+
+        A line that was down for a moment then costs minutes, not an interval. Not
+        before the first figures: Home Assistant retries a setup on its own, sooner.
+        """
+        if not isinstance(err, DataPassConnectionError):
+            self._retries = 0
+            return None
+        if self.data is None or self._retries >= RETRIES:
+            return None
+        self._retries += 1
+        return RETRY_SECONDS
 
     def _check_login_expiry(self) -> None:
         """A repair from LOGIN_RENEW_DAYS before the SMS login ends; a new login takes it away."""

@@ -23,6 +23,11 @@ FORECAST_DAILY: Final = "daily"
 FORECAST_INTERVALS: Final = (FORECAST_HOURLY, FORECAST_HALF_DAILY, FORECAST_DAILY)
 DEFAULT_FORECAST_INTERVAL: Final = FORECAST_HOURLY
 
+# A page that cannot be reached is tried again after this many seconds, this many times
+# in a row; then the next fetch waits for the interval
+RETRY_SECONDS: Final = 120
+RETRIES: Final = 3
+
 # A problem of the same kind on this many fetches in a row raises its repair
 ISSUE_AFTER: Final = 2
 ISSUE_NO_DATA: Final = "no_data"

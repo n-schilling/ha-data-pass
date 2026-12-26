@@ -172,11 +172,12 @@ def _snapshot(data: DataPassData) -> dict[str, Any]:
 def changes(seen: dict[str, Any] | None, now: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """What changed between two snapshots, each with what an automation needs to know.
 
-    A new period is one change: the passes of the old one end with it.
+    A new period is one change: the passes of the old one end with it. A period that
+    was not known before is none.
     """
     if seen is None:
         return []
-    if seen.get("end") != now["end"]:
+    if seen.get("end") not in (None, now["end"]):
         return [(CHANGE_NEW_PERIOD, {"start": now["start"], "end": now["end"]})]
     found: list[tuple[str, dict[str, Any]]] = []
     before = {item["key"]: item for item in seen.get("passes", [])}
@@ -245,9 +246,12 @@ class UsageHistory:
         """What changed since the last fetch with figures; a new period keeps what the old used.
 
         Kept in storage, so a change while Home Assistant was off shows with the
-        first fetch after it.
+        first fetch after it. A fetch that names no period, after one that did, is
+        left out: the next one that names it is compared with the one before.
         """
         now = _snapshot(data)
+        if now["end"] is None and self.seen is not None and self.seen.get("end"):
+            return []
         found = changes(self.seen, now)
         if found and found[0][0] == CHANGE_NEW_PERIOD and self.seen is not None:
             self.last_period = {
@@ -311,7 +315,9 @@ class UsageHistory:
         """
         if data.used is not None:
             today = dt_util.as_local(now).date()
-            noted = {"used": round(data.used, 3), "end": data.period_key}
+            # A page that names no period leaves the one noted today as it was
+            known = self.days.get(today.isoformat(), {}).get("end")
+            noted = {"used": round(data.used, 3), "end": data.period_key or known}
             oldest = (today - timedelta(days=KEEP_DAYS)).isoformat()
             days = {key: value for key, value in self.days.items() if key >= oldest}
             days[today.isoformat()] = noted

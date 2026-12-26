@@ -15,7 +15,7 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 
-from custom_components.data_pass.const import CONF_SCAN_INTERVAL
+from custom_components.data_pass.const import CONF_SCAN_INTERVAL, RETRIES, RETRY_SECONDS
 
 from .conftest import DOMAIN, HOME, USAGE, page, serve
 
@@ -167,6 +167,42 @@ async def test_unreachable_is_no_repair(
     aioclient_mock.get(HOME, status=500)
     await _tick(hass, freezer)
     assert hass.states.get(REMAINING).state == STATE_UNAVAILABLE  # type: ignore[union-attr]
+
+
+async def test_unreachable_is_tried_again_soon(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A page out of reach is tried again after minutes, three times, then at the interval."""
+
+    async def wait(seconds: int) -> int:
+        """Let the time pass and tell how many requests it brought."""
+        before = aioclient_mock.call_count
+        freezer.tick(timedelta(seconds=seconds))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        return aioclient_mock.call_count - before
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(HOME, exc=TimeoutError())
+    await _tick(hass, freezer)
+    assert await wait(60) == 0
+    assert [await wait(RETRY_SECONDS) for _ in range(RETRIES)] == [1] * RETRIES
+    # Still out of reach: no more tries before the interval
+    assert await wait(RETRY_SECONDS) == 0
+    assert await wait(3600) == 1
+    # Back in reach, the next failure is tried again soon
+    serve(aioclient_mock)
+    await _tick(hass, freezer)
+    assert hass.states.get(REMAINING).state == "31.42"  # type: ignore[union-attr]
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(HOME, exc=TimeoutError())
+    await _tick(hass, freezer)
+    serve(aioclient_mock)
+    assert await wait(RETRY_SECONDS + 2) == 2
+    assert hass.states.get(REMAINING).state == "31.42"  # type: ignore[union-attr]
 
 
 async def test_setup_retries_and_counts(
