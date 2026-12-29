@@ -1,6 +1,6 @@
 # Data Pass
 
-[![Marketplace: custom](https://img.shields.io/badge/Marketplace-custom-41BDF5.svg)](#installation)
+[![Marketplace: default](https://img.shields.io/badge/Marketplace-default-41BDF5.svg)](#installation)
 [![Release](https://img.shields.io/github/v/release/n-schilling/ha-data-pass)](https://github.com/n-schilling/ha-data-pass/releases/latest)
 
 Data Pass reads the data volume of a mobile tariff from [pass.telekom.de](https://pass.telekom.de), the page that SIM cards in the Telekom network get their figures from: what is left, the volume of the tariff and its booked passes, what the calendar month used, when the period started and ends, the speed and the billing month. On top it estimates how long the volume lasts, and says when it will not last the period or the page names a lower speed than the tariff should have. Home Assistant gets all of it as sensors; your automations decide what follows.
@@ -292,9 +292,19 @@ On one service device "Data Pass". The entity IDs are those of an English instal
 
 ## Installation
 
-There are two ways to install Data Pass, and each one is complete in itself. Both need Home Assistant 2026.12 or later, and either a line over the SIM card's mobile network or the phone with the SIM card for an SMS login (see [Where the figures come from](#where-the-figures-come-from)).
+Data Pass is part of the official catalog of the [Home Assistant Marketplace](https://www.home-assistant.io/integrations/marketplace/): you find it there by its name, with nothing to add first. There are three ways to install it, and each one is complete in itself. All need Home Assistant 2026.12 or later, and either a line over the SIM card's mobile network or the phone with the SIM card for an SMS login (see [Where the figures come from](#where-the-figures-come-from)).
 
-### Installation by link
+### Easy installation
+
+Through the search in the Marketplace, the way for almost everyone.
+
+1. Open **Settings → Marketplace** and search for **Data Pass**.
+2. Install it and restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Data Pass**, then choose the way to the page (see [Installation parameters](#installation-parameters)): Data Pass fetches the page once and is set up when it shows figures.
+
+### Alternative installation
+
+By the link of the repository, if the search does not show Data Pass.
 
 1. Open **Settings → Marketplace → Add from link** (top right), enter `https://github.com/n-schilling/ha-data-pass` as GitHub link and add it. This asks you to connect GitHub once.
 2. Install **Data Pass** and restart Home Assistant.
