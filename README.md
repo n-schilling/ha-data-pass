@@ -123,6 +123,8 @@ Every part can be switched on or off, in the card's editor or in YAML:
 
 ## Examples
 
+Every message goes by itself once its reason is gone. While the figures are unavailable it stays, because nobody knows then.
+
 A warning when less than a tenth is left:
 
 ```yaml
@@ -131,11 +133,30 @@ triggers:
     entity_id: sensor.data_pass_remaining
     value_template: "{{ state.state | float / states('sensor.data_pass_total') | float * 100 }}"
     below: 10
+  - trigger: numeric_state
+    entity_id: sensor.data_pass_remaining
+    value_template: "{{ state.state | float / states('sensor.data_pass_total') | float * 100 }}"
+    above: 10
+  - trigger: homeassistant
+    event: start
+conditions: "{{ has_value('sensor.data_pass_remaining') and has_value('sensor.data_pass_total') }}"
 actions:
-  - action: persistent_notification.create
-    data:
-      title: Mobile data
-      message: "Only {{ states('sensor.data_pass_remaining') }} GB left."
+  - choose:
+      - conditions:
+          - condition: numeric_state
+            entity_id: sensor.data_pass_remaining
+            value_template: "{{ state.state | float / states('sensor.data_pass_total') | float * 100 }}"
+            below: 10
+        sequence:
+          - action: persistent_notification.create
+            data:
+              notification_id: data_pass_almost_used_up
+              title: Mobile data
+              message: "Only {{ states('sensor.data_pass_remaining') }} GB left."
+    default:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: data_pass_almost_used_up
 ```
 
 A reminder the day before new data comes:
@@ -146,10 +167,26 @@ triggers:
     at:
       entity_id: sensor.data_pass_period_end
       offset: "-24:00:00"
+  - trigger: time
+    at: sensor.data_pass_period_end
+  - trigger: homeassistant
+    event: start
+conditions: "{{ has_value('sensor.data_pass_period_end') }}"
 actions:
-  - action: persistent_notification.create
-    data:
-      message: "New mobile data tomorrow."
+  - variables:
+      hours_left: "{{ (as_timestamp(states('sensor.data_pass_period_end')) - as_timestamp(now())) / 3600 }}"
+  - choose:
+      - conditions: "{{ 0 < hours_left <= 24 }}"
+        sequence:
+          - action: persistent_notification.create
+            data:
+              notification_id: data_pass_new_data
+              title: Mobile data
+              message: New mobile data within a day.
+    default:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: data_pass_new_data
 ```
 
 A notice when the volume will not last the period:
@@ -158,14 +195,34 @@ A notice when the volume will not last the period:
 triggers:
   - trigger: state
     entity_id: binary_sensor.data_pass_volume_runs_short
-    to: "on"
+    to:
+      - "on"
+      - "off"
+  - trigger: homeassistant
+    event: start
 actions:
-  - action: persistent_notification.create
-    data:
-      title: Mobile data
-      message: >-
-        At the current usage the volume lasts until
-        {{ (state_attr(trigger.entity_id, 'lasts_until') | as_datetime).strftime('%d.%m.') }}.
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.data_pass_volume_runs_short
+            state: "on"
+        sequence:
+          - action: persistent_notification.create
+            data:
+              notification_id: data_pass_runs_short
+              title: Mobile data
+              message: >-
+                {% set last = state_attr('binary_sensor.data_pass_volume_runs_short', 'lasts_until') %}
+                {{ 'At the current usage the volume lasts until ' ~ (last | as_datetime).strftime('%d.%m.')
+                   if last else 'The volume is used up' }}.
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.data_pass_volume_runs_short
+            state: "off"
+        sequence:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: data_pass_runs_short
 ```
 
 A notice when the page names a lower speed than the tariff should have (option *Expected download speed*):
@@ -174,14 +231,33 @@ A notice when the page names a lower speed than the tariff should have (option *
 triggers:
   - trigger: state
     entity_id: binary_sensor.data_pass_download_speed_below_expected
-    to: "on"
+    to:
+      - "on"
+      - "off"
+  - trigger: homeassistant
+    event: start
 actions:
-  - action: persistent_notification.create
-    data:
-      title: Mobile data
-      message: >-
-        The page names {{ state_attr(trigger.entity_id, 'speed') }} Mbit/s,
-        expected are {{ state_attr(trigger.entity_id, 'expected') }} Mbit/s.
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.data_pass_download_speed_below_expected
+            state: "on"
+        sequence:
+          - action: persistent_notification.create
+            data:
+              notification_id: data_pass_slow
+              title: Mobile data
+              message: >-
+                The page names {{ state_attr('binary_sensor.data_pass_download_speed_below_expected', 'speed') }} Mbit/s,
+                expected are {{ state_attr('binary_sensor.data_pass_download_speed_below_expected', 'expected') }} Mbit/s.
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.data_pass_download_speed_below_expected
+            state: "off"
+        sequence:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: data_pass_slow
 ```
 
 A message for every booked pass, and when a new period starts:
@@ -197,6 +273,8 @@ conditions:
 actions:
   - action: persistent_notification.create
     data:
+      # Nothing to wait for: the next message replaces this one
+      notification_id: data_pass_changes
       title: Mobile data
       message: >-
         {% if trigger.to_state.attributes.event_type == 'pass_added' %}
@@ -212,12 +290,33 @@ A notice while mobile internet is throttled:
 triggers:
   - trigger: state
     entity_id: binary_sensor.data_pass_throttled
-    to: "on"
+    to:
+      - "on"
+      - "off"
+  - trigger: homeassistant
+    event: start
 actions:
-  - action: persistent_notification.create
-    data:
-      title: Mobile data
-      message: "Mobile internet is throttled: {{ state_attr(trigger.entity_id, 'speed') }} Mbit/s."
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.data_pass_throttled
+            state: "on"
+        sequence:
+          - action: persistent_notification.create
+            data:
+              notification_id: data_pass_throttled
+              title: Mobile data
+              message: >-
+                Mobile internet is throttled:
+                {{ state_attr('binary_sensor.data_pass_throttled', 'speed') }} Mbit/s.
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.data_pass_throttled
+            state: "off"
+        sequence:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: data_pass_throttled
 ```
 
 A reminder a week before the SMS login ends (the repair comes 30 days before):
@@ -228,13 +327,29 @@ triggers:
     at:
       entity_id: sensor.data_pass_login_valid_until
       offset: "-168:00:00"
+  # A new login
+  - trigger: state
+    entity_id: sensor.data_pass_login_valid_until
+  - trigger: homeassistant
+    event: start
+conditions: "{{ has_value('sensor.data_pass_login_valid_until') }}"
 actions:
-  - action: persistent_notification.create
-    data:
-      title: Mobile data
-      message: >-
-        The SMS login of Data Pass ends in a week. Send "login" to 7277 and
-        paste the link under Data Pass > Reconfigure.
+  - variables:
+      hours_left: "{{ (as_timestamp(states('sensor.data_pass_login_valid_until')) - as_timestamp(now())) / 3600 }}"
+  - choose:
+      - conditions: "{{ hours_left <= 168 }}"
+        sequence:
+          - action: persistent_notification.create
+            data:
+              notification_id: data_pass_login_ends
+              title: Mobile data
+              message: >-
+                The SMS login of Data Pass ends soon. Send "login" to 7277 and
+                paste the link under Data Pass > Reconfigure.
+    default:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: data_pass_login_ends
 ```
 
 ## Known limitations

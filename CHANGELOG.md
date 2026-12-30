@@ -4,6 +4,12 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the integration uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The example automations in the README clear their notifications once its reason is over, stay while the entity is unavailable, and are made up for at the start of Home Assistant.
+
 ## [1.4.3] - 2026-12-26
 
 ### Fixed
